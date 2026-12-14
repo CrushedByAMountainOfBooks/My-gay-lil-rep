@@ -1,4 +1,4 @@
-# PS5 elfs
+# PS5 elfs Dashboard
 
 **All your PS5 payload web pages in one Android app.**
 
@@ -9,7 +9,7 @@
 </p>
 
 Payload Manager, Kraken Mount, HearBridge, CheatRunner, ShadowMount+… each one has its own
-web page on its own port. PS5 elfs finds them and puts them in one app: tap a tile and the page
+web page on its own port. PS5 elfs Dashboard finds them and puts them in one app: tap a tile and the page
 opens inside the app, and it stays loaded while you switch to another one. No bookmarks, no pile
 of browser tabs.
 

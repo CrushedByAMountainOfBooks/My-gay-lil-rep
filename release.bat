@@ -11,7 +11,7 @@ if "%V%"=="" goto :fail
 findstr /b /c:"## %V%" CHANGELOG.md >nul || ( echo CHANGELOG.md has no "## %V%" section yet. Add one first. & goto :fail )
 
 call push.bat "Release %V%" || goto :fail
-git tag -a "v%V%" -m "PS5 elfs %V%" || goto :fail
+git tag -a "v%V%" -m "PS5 elfs Dashboard %V%" || goto :fail
 git push origin "v%V%" || goto :fail
 
 echo.
