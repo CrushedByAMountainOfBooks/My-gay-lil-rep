@@ -137,6 +137,12 @@ input, textarea { font: inherit; user-select: text; -webkit-user-select: text; }
 
 .scan-status { color: var(--muted); font-size: 14px; margin: 18px 4px 10px; line-height: 1.45; }
 .scan-label { color: var(--faint); font-size: 12px; margin: 6px 4px 14px; min-height: 14px; }
+.name-input {
+  width: 100%; background: transparent; border: 0; border-bottom: 1px dashed transparent; outline: 0;
+  color: var(--ink); font-size: 16px; padding: 0 0 2px; border-radius: 0;
+}
+.name-input:focus { border-bottom-color: var(--muted); }
+.name-input:disabled { color: inherit; -webkit-text-fill-color: currentColor; opacity: 1; }
 .row-btn.found { animation: tileIn .35s var(--ease) both; }
 .progress { height: 4px; border-radius: 2px; background: var(--glass-2); overflow: hidden; margin: 0 4px 6px; }
 .progress i { display: block; height: 100%; width: 0; background: #fff; border-radius: inherit; transition: width .35s var(--ease); }

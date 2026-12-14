@@ -523,6 +523,7 @@ public class MainActivity extends Activity {
     }
 
     private static void discoverPages(final String host, String knownCsv, boolean deep, final Listener out, final AtomicBoolean cancel) {
+        MISSING_ICONS.clear();
         final java.util.Set<Integer> seen = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
 
         // 1) known ports: long timeout + retries, so the pages you already use are never missed
@@ -589,6 +590,24 @@ public class MainActivity extends Activity {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        if (!cancel.get() && !MISSING_ICONS.isEmpty()) {
+            out.progress(99, "Fetching icons");
+            for (Map.Entry<Integer, List<String>> e : new ArrayList<>(MISSING_ICONS.entrySet())) {
+                if (cancel.get()) break;
+                for (String u : e.getValue()) {
+                    if (isImage(u, 6000)) {
+                        try {
+                            JSONObject upd = new JSONObject();
+                            upd.put("port", (int) e.getKey());
+                            upd.put("icon", u);
+                            upd.put("update", true);
+                            out.found(upd);
+                        } catch (Exception ignored) { }
+                        break;
+                    }
+                }
+            }
+        }
         out.progress(100, cancel.get() ? "Stopped" : "Done");
     }
 
@@ -618,6 +637,9 @@ public class MainActivity extends Activity {
     private static final Pattern HREF = Pattern.compile("href\\s*=\\s*[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
 
     /** GET / on an open port: null if it isn't a web page, else {port, title, icon}. */
+    /** Icon candidates per port whose quick icon check failed during the sweep; retried patiently afterwards. */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, List<String>> MISSING_ICONS = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static JSONObject identify(String host, int port) throws Exception {
         String base = "http://" + host + ":" + port;
         HttpURLConnection c = (HttpURLConnection) new URL(base + "/").openConnection();
@@ -661,8 +683,9 @@ public class MainActivity extends Activity {
         candidates.add(base + "/favicon.ico");
         String icon = "";
         for (String u : candidates) {
-            if (isImage(u)) { icon = u; break; }
+            if (isImage(u, 2500)) { icon = u; break; }
         }
+        if (icon.isEmpty()) MISSING_ICONS.put(port, candidates);
         JSONObject o = new JSONObject();
         o.put("port", port);
         o.put("title", title);
@@ -679,14 +702,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static boolean isImage(String url) {
+    private static boolean isImage(String url, int timeoutMs) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(1500);
-            c.setReadTimeout(2000);
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs + 1500);
+            c.setRequestProperty("Connection", "close");
+            if (c.getResponseCode() != 200) return false;
             String type = c.getContentType();
-            return c.getResponseCode() == 200 && type != null && type.toLowerCase().startsWith("image/");
+            if (type != null && type.toLowerCase().startsWith("image/")) return true;
+            // some payload servers send icons as text/plain or octet-stream: look at the first bytes
+            byte[] b = new byte[16];
+            InputStream in = c.getInputStream();
+            int n = 0, r;
+            while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            String head = new String(b, 0, n, "ISO-8859-1");
+            return (n >= 4 && (b[0] & 0xff) == 0x89 && head.startsWith("PNG", 1))          // PNG
+                    || (n >= 3 && (b[0] & 0xff) == 0xFF && (b[1] & 0xff) == 0xD8)          // JPEG
+                    || head.startsWith("GIF8")                                             // GIF
+                    || (n >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0)        // ICO
+                    || (head.startsWith("RIFF") && head.contains("WEBP"))                  // WebP
+                    || head.trim().startsWith("<svg") || head.trim().startsWith("<?xml");  // SVG
         } catch (Exception e) {
             return false;
         } finally {

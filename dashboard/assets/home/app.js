@@ -204,7 +204,30 @@
 
   // ---------- scan the PS5 for payload web pages ----------
   // Checked first and most carefully (plus every app already added): common payload web ports.
-  const KNOWN_PORTS = [8084, 8097, 6767, 6768, 6769, 6770, 6771, 6772, 8080, 8081, 8082, 8090, 8000, 8888, 80];
+  // Web ports of known payloads, from their source code and READMEs (checked first, so they show in seconds).
+  const KNOWN_PORTS = [
+    8084,                                     // Payload Manager
+    8097,                                     // Kraken Mount
+    6767, 6768, 6769, 6770, 6771, 6772,       // HearBridge (6767, next free if taken)
+    8888, 8889,                               // PS5 Web File Manager (next free if taken), zftpd
+    9999,                                     // CheatRunner
+    8833,                                     // Disk Space Analyzer
+    8844,                                     // PKG-Manager
+    8082,                                     // garlic-savemgr
+    8998,                                     // PrefBar
+    8770,                                     // ps4mount
+    8765,                                     // NeoEnabler
+    8095,                                     // ps5-dump-forge
+    8081, 8099,                               // ps5-app-dumper
+    5905,                                     // BFpilot
+    8080,                                     // websrv
+    10101,                                    // ShadowMount+
+    12800,                                    // etaHEN
+    23900,                                    // ps-patch-system
+    9100, 9160,                               // ps5-exporter, ps5-homeassistant
+    8090, 8000, 80];
+  // "PS5 Payload Manager" -> "Payload Manager"
+  const cleanName = t => (t.replace(/^PS5[\s_-]+/i, '').trim() || t);
   let discId = null, discSeq = 0, discOnFound = null, discOnDone = null;
   window.__discoverProgress = (id, pct, label) => {
     if (id !== discId) return;
@@ -246,16 +269,32 @@
     };
     const id = discId = 'd' + (++discSeq);
 
+    const rowsByPort = new Map();
     discOnFound = page => {
+      if (page.update) {                     // a late icon for a page already listed
+        const known = found.get(page.port), row = rowsByPort.get(page.port);
+        if (!known || !page.icon) return;
+        known.icon = page.icon;
+        const old = row && row.querySelector('.app-ico');
+        if (old) old.replaceWith(iconNode({ id: 'scan-' + page.port, name: known.title, port: page.port, icon: page.icon }, 'app-ico'));
+        return;
+      }
       if (found.has(page.port)) return;
       found.set(page.port, page);
       const exists = cfg.apps.some(a => Number(a.port) === page.port);
       const named = !/^Port \d+$/.test(page.title);
-      const app = { id: 'scan-' + page.port, name: page.title, port: page.port, icon: page.icon || '' };
-      const row = el('button', { class: 'row-btn found' + (exists ? ' done' : '') },
+      page.name = named ? cleanName(page.title) : page.title;
+      const app = { id: 'scan-' + page.port, name: page.name, port: page.port, icon: page.icon || '' };
+      const nameInput = el('input', { class: 'name-input', value: page.name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Name' });
+      nameInput.addEventListener('click', e => e.stopPropagation());
+      nameInput.addEventListener('input', () => { page.name = nameInput.value; });
+      nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') nameInput.blur(); });
+      if (exists) nameInput.disabled = true;
+      const row = el('div', { class: 'row-btn found' + (exists ? ' done' : ''), role: 'button' },
         iconNode(app, 'app-ico'),
-        el('div', { class: 'grow' }, el('span', { text: page.title }), el('small', { text: exists ? `Port ${page.port} · already added` : `Port ${page.port}` })),
+        el('div', { class: 'grow' }, nameInput, el('small', { text: exists ? `Port ${page.port} · already added` : `Port ${page.port} · tap the name to rename` })),
         exists ? null : el('span', { class: 'check', text: '✓' }));
+      rowsByPort.set(page.port, row);
       if (!exists) {
         const toggle = on => { row.classList.toggle('on', on); on ? chosen.add(page) : chosen.delete(page); refreshBtn(); };
         row.addEventListener('click', () => toggle(!row.classList.contains('on')));
@@ -286,7 +325,7 @@
     addBtn.onclick = () => {
       stopScan();
       for (const page of chosen) {
-        cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
+        cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: (page.name || '').trim() || page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
       }
       const n = chosen.size;
       saveCfg(); refreshAll(); pollAll();
@@ -520,15 +559,19 @@
           { port: 6767, title: 'HearBridge', icon: 'icons/hearbridge.png' },
           { port: 8084, title: 'PS5 Payload Manager', icon: 'icons/payload-manager.png' },
           { port: 8097, title: 'Kraken Mount', icon: 'icons/kraken-mount.png' },
-          { port: 5000, title: 'CheatRunner', icon: '' },
-          { port: 8800, title: 'PS5 Web File Manager', icon: '' },
+          { port: 9999, title: 'CheatRunner', icon: '' },
+          { port: 8888, title: 'PS5 Web File Manager', icon: '' },
           { port: 9295, title: 'Port 9295', icon: '' }];
         let k = 0, pct = 0;
         const t = setInterval(() => {
           pct = Math.min(98, pct + 12);
           window.__discoverProgress(id, pct, pct < 6 ? 'Checking known payload ports' : 'Checking ports 1-' + (deep ? 65535 : 20000));
           if (k < pages.length) window.__discoverFound(id, pages[k++]);
-          if (pct >= 98) { clearInterval(t); window.__discover(id); }
+          if (pct >= 98) {
+            clearInterval(t);
+            window.__discoverFound(id, { port: 8888, icon: 'icons/payload-manager.png', update: true });
+            window.__discover(id);
+          }
         }, 140);
         mockStop = () => { clearInterval(t); };
       },
