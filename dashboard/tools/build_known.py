@@ -48,7 +48,8 @@ def main():
     live, bundled = [], []
     for e in db:
         base = {k: e[k] for k in ("id", "name", "ports", "match", "repo")}
-        url = e.get("icon_url") or github_icons.find_icon_url(e["repo"]) or old.get(e["id"], {}).get("icon", "")
+        prev = old.get(e["id"], {}).get("icon", "")
+        url = e.get("icon_url") or github_icons.find_icon_url(e["repo"]) or (prev if prev.startswith("https://") else "")
         data = ext = None
         try:
             if url:
