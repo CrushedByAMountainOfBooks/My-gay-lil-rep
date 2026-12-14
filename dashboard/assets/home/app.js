@@ -193,7 +193,7 @@
     const item = (text, fn) => el('button', { text, onclick: () => { closeMenu(); fn(); } });
     menu.replaceChildren(
       el('div', { class: 'menu-head' }, el('b', { text: 'Add apps' }), el('span', { text: cfg.ip })),
-      item('Scan PS5 for payloads', openScanner),
+      item('Scan PS5 for payloads', () => openScanner(false)),
       item('Add manually', () => openEditor(null)));
     menu.hidden = false; $('#scrim').hidden = false;
     const r = anchor.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
@@ -203,63 +203,99 @@
   }
 
   // ---------- scan the PS5 for payload web pages ----------
-  let discSeq = 0;
-  window.__discoverProgress = (id, pct) => { if (id === discId) { const bar = $('#scan-bar'); if (bar) bar.style.width = pct + '%'; } };
-  window.__discover = (id, found) => { const f = pending[id]; if (f) { delete pending[id]; f(found || []); } };
-  let discId = null;
-  function openScanner() {
+  // Checked first and most carefully (plus every app already added): common payload web ports.
+  const KNOWN_PORTS = [8084, 8097, 6767, 6768, 6769, 6770, 6771, 6772, 8080, 8081, 8082, 8090, 8000, 8888, 80];
+  let discId = null, discSeq = 0, discOnFound = null, discOnDone = null;
+  window.__discoverProgress = (id, pct, label) => {
+    if (id !== discId) return;
+    const bar = $('#scan-bar'), lab = $('#scan-label');
+    if (bar) bar.style.width = pct + '%';
+    if (lab && label) lab.textContent = label;
+  };
+  window.__discoverFound = (id, page) => { if (id === discId && discOnFound) discOnFound(page); };
+  window.__discover = id => { if (id === discId && discOnDone) discOnDone(); };
+
+  function stopScan() {
+    if (discId) { Native.cancelDiscover(); discId = null; }
+  }
+
+  function openScanner(deep) {
     closeMenu();
-    const status = el('p', { class: 'scan-status', text: `Checking every port on ${cfg.ip} for payload web pages. Payload loader ports are skipped.` });
+    stopScan();
+    const status = el('p', { class: 'scan-status', text: deep
+      ? `Deep scan: checking all 65,535 ports on ${cfg.ip}. This takes a few minutes.`
+      : `Looking for payload web pages on ${cfg.ip}. Pages appear as they're found.` });
     const bar = el('i', { id: 'scan-bar' });
-    const list = el('div');
+    const label = el('p', { class: 'scan-label', id: 'scan-label', text: 'Starting…' });
+    const group = el('div', { class: 'group', hidden: true });
     const addBtn = el('button', { class: 'btn primary', disabled: true, text: 'Add selected' });
+    const stopBtn = el('button', { class: 'btn', text: 'Stop' });
+    const deepBtn = el('button', { class: 'btn', text: 'Deep scan', hidden: true });
     $('#editor').replaceChildren(
       el('div', { class: 'sheet-head' },
-        el('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => closeSheet('editor') }, '‹'),
-        el('h2', { text: 'Scan PS5' })),
-      el('div', { class: 'sheet-body' }, status, el('div', { class: 'progress' }, bar), list,
-        el('div', { class: 'btn-row' }, addBtn)));
+        el('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => { stopScan(); closeSheet('editor'); } }, '‹'),
+        el('h2', { text: deep ? 'Deep scan' : 'Scan PS5' })),
+      el('div', { class: 'sheet-body' }, status, el('div', { class: 'progress' }, bar), label, group,
+        el('div', { class: 'btn-row' }, addBtn, stopBtn, deepBtn)));
     showSheet('editor');
 
-    const id = discId = 'd' + (++discSeq);
-    const timer = setTimeout(() => window.__discover(id, []), 240000);
-    pending[id] = found => {
-      clearTimeout(timer);
-      bar.style.width = '100%';
-      if (!found.length) {
-        status.textContent = `No web pages found on ${cfg.ip}. Load your payloads on the PS5 first, then scan again.`;
-        return;
-      }
-      const chosen = new Set();
-      const rows = found.map(page => {
-        const exists = cfg.apps.some(a => Number(a.port) === page.port);
-        const named = !/^Port \d+$/.test(page.title);
-        const app = { id: 'scan-' + page.port, name: page.title, port: page.port, icon: page.icon || '' };
-        const row = el('button', { class: 'row-btn' + (exists ? ' done' : '') },
-          iconNode(app, 'app-ico'),
-          el('div', { class: 'grow' }, el('span', { text: page.title }), el('small', { text: exists ? `Port ${page.port} · already added` : `Port ${page.port}` })),
-          exists ? null : el('span', { class: 'check', text: '✓' }));
-        if (!exists) {
-          const toggle = on => { row.classList.toggle('on', on); on ? chosen.add(page) : chosen.delete(page); addBtn.disabled = !chosen.size; addBtn.textContent = chosen.size ? `Add ${chosen.size} app${chosen.size > 1 ? 's' : ''}` : 'Add selected'; };
-          row.addEventListener('click', () => toggle(!row.classList.contains('on')));
-          toggle(named);
-        }
-        return row;
-      });
-      const fresh = found.filter(p => !cfg.apps.some(a => Number(a.port) === p.port)).length;
-      status.textContent = `Found ${found.length} web page${found.length > 1 ? 's' : ''}${fresh < found.length ? `, ${found.length - fresh} already added` : ''}. Pick the ones to add.`;
-      list.replaceChildren(el('div', { class: 'group' }, ...rows));
-      addBtn.onclick = () => {
-        for (const page of chosen) {
-          cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
-        }
-        const n = chosen.size;
-        saveCfg(); refreshAll(); pollAll();
-        closeSheet('editor');
-        toast(`${n} app${n > 1 ? 's' : ''} added`);
-      };
+    const chosen = new Set(), found = new Map();
+    const refreshBtn = () => {
+      addBtn.disabled = !chosen.size;
+      addBtn.textContent = chosen.size ? `Add ${chosen.size} app${chosen.size > 1 ? 's' : ''}` : 'Add selected';
     };
-    Native.discover(id, cfg.ip);
+    const id = discId = 'd' + (++discSeq);
+
+    discOnFound = page => {
+      if (found.has(page.port)) return;
+      found.set(page.port, page);
+      const exists = cfg.apps.some(a => Number(a.port) === page.port);
+      const named = !/^Port \d+$/.test(page.title);
+      const app = { id: 'scan-' + page.port, name: page.title, port: page.port, icon: page.icon || '' };
+      const row = el('button', { class: 'row-btn found' + (exists ? ' done' : '') },
+        iconNode(app, 'app-ico'),
+        el('div', { class: 'grow' }, el('span', { text: page.title }), el('small', { text: exists ? `Port ${page.port} · already added` : `Port ${page.port}` })),
+        exists ? null : el('span', { class: 'check', text: '✓' }));
+      if (!exists) {
+        const toggle = on => { row.classList.toggle('on', on); on ? chosen.add(page) : chosen.delete(page); refreshBtn(); };
+        row.addEventListener('click', () => toggle(!row.classList.contains('on')));
+        toggle(named);
+      }
+      // keep the list in port order
+      const after = [...group.children].find(r => Number(r.dataset.port) > page.port);
+      row.dataset.port = page.port;
+      group.insertBefore(row, after || null);
+      group.hidden = false;
+      Native.haptic();
+    };
+
+    discOnDone = () => {
+      if (discId === id) discId = null;
+      stopBtn.hidden = true;
+      deepBtn.hidden = !!deep;
+      bar.style.width = '100%';
+      const n = found.size, already = [...found.values()].filter(p => cfg.apps.some(a => Number(a.port) === p.port)).length;
+      label.textContent = '';
+      status.textContent = !n
+        ? `No web pages found on ${cfg.ip}. Load your payloads on the PS5 first, then scan again.`
+        : `Found ${n} web page${n > 1 ? 's' : ''}${already ? `, ${already} already added` : ''}.` + (deep ? '' : ' Missing one? Try a deep scan.');
+    };
+
+    stopBtn.onclick = () => { stopScan(); label.textContent = 'Stopped'; discOnDone(); };
+    deepBtn.onclick = () => openScanner(true);
+    addBtn.onclick = () => {
+      stopScan();
+      for (const page of chosen) {
+        cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
+      }
+      const n = chosen.size;
+      saveCfg(); refreshAll(); pollAll();
+      closeSheet('editor');
+      toast(`${n} app${n > 1 ? 's' : ''} added`);
+    };
+
+    const known = [...new Set([...cfg.apps.map(a => Number(a.port)), ...KNOWN_PORTS])].join(',');
+    Native.discover(id, cfg.ip, known, !!deep);
   }
 
   // ---------- sheets ----------
@@ -297,7 +333,7 @@
         el('h3', { text: 'Apps' }),
         el('div', { class: 'group', id: 'app-list' }),
         el('div', { class: 'group', style: 'margin-top:12px' },
-          el('button', { class: 'row-btn', onclick: openScanner },
+          el('button', { class: 'row-btn', onclick: () => openScanner(false) },
             el('div', { class: 'grow' }, el('span', { text: 'Scan PS5 for payloads' }), el('small', { text: 'Finds every payload web page that is running' }))),
           el('button', { class: 'row-btn', onclick: () => openEditor(null) },
             el('div', { class: 'grow' }, el('span', { text: 'Add manually' }), el('small', { text: 'Enter a port yourself' })))),
@@ -437,7 +473,7 @@
   window.__back = () => {
     if (!$('#menu').hidden) { closeMenu(); return true; }
     const open = id => !$('#' + id).hidden && !$('#' + id).classList.contains('closing');
-    if (open('editor')) { closeSheet('editor'); return true; }
+    if (open('editor')) { stopScan(); closeSheet('editor'); return true; }
     if (open('settings')) { closeSheet('settings'); return true; }
     return false;
   };
@@ -469,6 +505,7 @@
 
   // ---------- browser preview stand-in for the Java bridge ----------
   function makeMock() {
+    let mockStop = () => {};
     const up = { 8084: true, 8097: true };
     const later = (fn, ms) => setTimeout(fn, ms);
     return {
@@ -478,16 +515,24 @@
       reload: () => {},
       probe: (id, host, port) => later(() => window.__probe(id, !!up[port]), 60 + Math.random() * 120),
       scan: id => later(() => window.__scan(id, ['192.168.1.26']), 900),
-      discover: id => {
-        let pct = 0;
-        const t = setInterval(() => { pct = Math.min(90, pct + 15); window.__discoverProgress(id, pct); }, 150);
-        later(() => { clearInterval(t); window.__discover(id, [
+      discover: (id, host, known, deep) => {
+        const pages = [
           { port: 6767, title: 'HearBridge', icon: 'icons/hearbridge.png' },
-          { port: 8080, title: 'PS5 Web File Manager', icon: '' },
           { port: 8084, title: 'PS5 Payload Manager', icon: 'icons/payload-manager.png' },
           { port: 8097, title: 'Kraken Mount', icon: 'icons/kraken-mount.png' },
-          { port: 9295, title: 'Port 9295', icon: '' }]); }, 1100);
+          { port: 5000, title: 'CheatRunner', icon: '' },
+          { port: 8800, title: 'PS5 Web File Manager', icon: '' },
+          { port: 9295, title: 'Port 9295', icon: '' }];
+        let k = 0, pct = 0;
+        const t = setInterval(() => {
+          pct = Math.min(98, pct + 12);
+          window.__discoverProgress(id, pct, pct < 6 ? 'Checking known payload ports' : 'Checking ports 1-' + (deep ? 65535 : 20000));
+          if (k < pages.length) window.__discoverFound(id, pages[k++]);
+          if (pct >= 98) { clearInterval(t); window.__discover(id); }
+        }, 140);
+        mockStop = () => { clearInterval(t); };
       },
+      cancelDiscover: () => mockStop(),
       copy: () => {},
       haptic: () => {},
       version: () => 'preview',

@@ -136,6 +136,8 @@ input, textarea { font: inherit; user-select: text; -webkit-user-select: text; }
 .foot { color: var(--faint); font-size: 12px; text-align: center; margin-top: 30px; }
 
 .scan-status { color: var(--muted); font-size: 14px; margin: 18px 4px 10px; line-height: 1.45; }
+.scan-label { color: var(--faint); font-size: 12px; margin: 6px 4px 14px; min-height: 14px; }
+.row-btn.found { animation: tileIn .35s var(--ease) both; }
 .progress { height: 4px; border-radius: 2px; background: var(--glass-2); overflow: hidden; margin: 0 4px 6px; }
 .progress i { display: block; height: 100%; width: 0; background: #fff; border-radius: inherit; transition: width .35s var(--ease); }
 .check { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid var(--faint); display: grid; place-items: center; font-size: 14px; font-weight: 700; color: transparent; transition: background .15s, border-color .15s; }

@@ -57,6 +57,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
     private String currentId;
     private String currentUrl;
     private ValueCallback<Uri[]> pendingFiles;
+    private final AtomicBoolean discoverCancel = new AtomicBoolean();
 
     private final View.OnClickListener goHomeClick = new View.OnClickListener() {
         @Override
@@ -434,21 +436,36 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Finds every web page on the PS5: window.__discoverProgress(reqId, pct), then window.__discover(reqId, [{port,title,icon}]). */
+        /**
+         * Finds web pages on the PS5, streaming results:
+         * window.__discoverFound(reqId, {port,title,icon}), window.__discoverProgress(reqId, pct, label), window.__discover(reqId).
+         * knownCsv: ports to check first and most carefully (the apps already added + common payload ports).
+         */
         @JavascriptInterface
-        public void discover(final String reqId, final String host) {
+        public void discover(final String reqId, final String host, final String knownCsv, final boolean deep) {
+            discoverCancel.set(false);
             pool.execute(new Runnable() {
                 @Override
                 public void run() {
-                    final String found = discoverPages(host, new Progress() {
+                    discoverPages(host, knownCsv, deep, new Listener() {
                         @Override
-                        public void report(final int pct) {
-                            ui.post(new Runnable() { @Override public void run() { callHome("__discoverProgress", JSONObject.quote(reqId) + "," + pct); } });
+                        public void progress(final int pct, final String label) {
+                            ui.post(new Runnable() { @Override public void run() { callHome("__discoverProgress", JSONObject.quote(reqId) + "," + pct + "," + JSONObject.quote(label)); } });
                         }
-                    });
-                    ui.post(new Runnable() { @Override public void run() { callHome("__discover", JSONObject.quote(reqId) + "," + found); } });
+
+                        @Override
+                        public void found(final JSONObject page) {
+                            ui.post(new Runnable() { @Override public void run() { callHome("__discoverFound", JSONObject.quote(reqId) + "," + page.toString()); } });
+                        }
+                    }, discoverCancel);
+                    ui.post(new Runnable() { @Override public void run() { callHome("__discover", JSONObject.quote(reqId)); } });
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void cancelDiscover() {
+            discoverCancel.set(true);
         }
 
         @JavascriptInterface
@@ -491,8 +508,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private interface Progress {
-        void report(int pct);
+    private interface Listener {
+        void progress(int pct, String label);
+        void found(JSONObject page);
     }
 
     /**
@@ -504,49 +522,94 @@ public class MainActivity extends Activity {
                 || p == 1337 || p == 2121 || p == 2323 || p == 3232;
     }
 
-    private static String discoverPages(final String host, final Progress progress) {
-        final ConcurrentLinkedQueue<Integer> open = new ConcurrentLinkedQueue<>();
+    private static void discoverPages(final String host, String knownCsv, boolean deep, final Listener out, final AtomicBoolean cancel) {
+        final java.util.Set<Integer> seen = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
+
+        // 1) known ports: long timeout + retries, so the pages you already use are never missed
+        java.util.LinkedHashSet<Integer> known = new java.util.LinkedHashSet<>();
+        for (String part : (knownCsv == null ? "" : knownCsv).split(",")) {
+            try {
+                int p = Integer.parseInt(part.trim());
+                if (p > 0 && p <= 65535 && !skipPort(p)) known.add(p);
+            } catch (NumberFormatException ignored) { }
+        }
+        out.progress(1, "Checking known payload ports");
+        ExecutorService first = Executors.newFixedThreadPool(16);
+        for (final int p : known) {
+            first.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (cancel.get()) return;
+                    if (portOpenRetry(host, p, 2000, 2)) report(host, p, out, seen);
+                }
+            });
+        }
+        first.shutdown();
+        try { first.awaitTermination(60, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (cancel.get()) return;
+
+        // 2) sweep: every other port in range. The PS5 throttles replies from closed ports,
+        //    so the timeout is generous and found ports are identified right away, in parallel.
+        final int last = deep ? 65535 : 20000;
+        final String label = "Checking ports 1-" + last;
         final AtomicInteger done = new AtomicInteger();
-        final int total = 65535;
-        final CountDownLatch latch = new CountDownLatch(total);
-        ExecutorService ex = Executors.newFixedThreadPool(192);
-        for (int port = 1; port <= total; port++) {
+        final ExecutorService identifyPool = Executors.newFixedThreadPool(4);
+        ExecutorService sweep = Executors.newFixedThreadPool(200);
+        for (int port = 1; port <= last; port++) {
             final int p = port;
-            ex.execute(new Runnable() {
+            sweep.execute(new Runnable() {
                 @Override
                 public void run() {
                     try {
-                        if (!skipPort(p) && portOpen(host, p, 350)) open.add(p);
+                        if (cancel.get() || skipPort(p) || seen.contains(p)) return;
+                        if (portOpen(host, p, 1000)) {
+                            identifyPool.execute(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (!cancel.get()) report(host, p, out, seen);
+                                }
+                            });
+                        }
                     } finally {
                         done.incrementAndGet();
-                        latch.countDown();
                     }
                 }
             });
         }
-        int last = -1;
+        sweep.shutdown();
+        int lastPct = -1;
         try {
-            while (!latch.await(400, TimeUnit.MILLISECONDS)) {
-                int pct = (int) (done.get() * 90L / total);
-                if (pct != last) { progress.report(pct); last = pct; }
+            while (!sweep.awaitTermination(400, TimeUnit.MILLISECONDS)) {
+                int pct = 5 + (int) (done.get() * 93L / last);
+                if (pct != lastPct) { out.progress(pct, label); lastPct = pct; }
+                if (cancel.get()) { sweep.shutdownNow(); break; }
             }
+            identifyPool.shutdown();
+            identifyPool.awaitTermination(30, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        ex.shutdownNow();
-        progress.report(92);
+        out.progress(100, cancel.get() ? "Stopped" : "Done");
+    }
 
-        List<Integer> ports = new ArrayList<>(open);
-        Collections.sort(ports);
-        JSONArray out = new JSONArray();
-        for (int port : ports) {
+    private static void report(String host, int port, Listener out, java.util.Set<Integer> seen) {
+        if (!seen.add(port)) return;
+        for (int attempt = 0; attempt < 3; attempt++) {
             try {
                 JSONObject page = identify(host, port);
-                if (page != null) out.put(page);
-            } catch (Exception ignored) { }
+                if (page != null) out.found(page);
+                return;
+            } catch (Exception e) {
+                try { Thread.sleep(400); } catch (InterruptedException ie) { return; }
+            }
         }
-        progress.report(100);
-        return out.toString();
+    }
+
+    private static boolean portOpenRetry(String host, int port, int timeoutMs, int tries) {
+        for (int i = 0; i < tries; i++) {
+            if (portOpen(host, port, timeoutMs)) return true;
+        }
+        return false;
     }
 
     private static final Pattern TITLE = Pattern.compile("<title[^>]*>([^<]*)</title>", Pattern.CASE_INSENSITIVE);
@@ -561,6 +624,7 @@ public class MainActivity extends Activity {
         c.setConnectTimeout(2000);
         c.setReadTimeout(3000);
         c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("Connection", "close");
         String html;
         try {
             int code = c.getResponseCode();
@@ -633,7 +697,11 @@ public class MainActivity extends Activity {
     private static String readUpTo(InputStream in, int max) throws Exception {
         byte[] buf = new byte[max];
         int n = 0, r;
-        while (n < max && (r = in.read(buf, n, max - n)) > 0) n += r;
+        try {
+            while (n < max && (r = in.read(buf, n, max - n)) > 0) n += r;
+        } catch (java.net.SocketTimeoutException slow) {
+            // keep what arrived: the <head> with the title and icons comes first
+        }
         return new String(buf, 0, n, "UTF-8");
     }
 
