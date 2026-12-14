@@ -1,11 +1,11 @@
-name: Update payload catalog
+name: Update catalog and payload list
 
 on:
   schedule:
     - cron: "17 3 * * *"   # daily, 05:17 Cairo
   workflow_dispatch:        # "Run workflow" button for an instant refresh
   push:
-    paths: [sources.json, build_catalog.py, "icons/**"]
+    paths: [sources.json, build_catalog.py, "icons/**", "tools/**", "dashboard/tools/**"]
 
 permissions:
   contents: write
@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -26,9 +26,13 @@ jobs:
       - run: python build_catalog.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refresh the app's payload list (dashboard/known.json)
+        run: python dashboard/tools/build_known.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Commit if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
-          git add payloads.json icons.json
+          git add payloads.json icons.json icons/ dashboard/known.json dashboard/assets/home/known.js dashboard/assets/home/icons/known/
           git diff --cached --quiet || (git commit -m "Update payloads" && git push)

@@ -22,21 +22,8 @@
   const Native = window.Native || makeMock();
 
   // ---------- config ----------
-  const BUILTIN_ICONS = {
-    pldmgr: 'icons/payload-manager.png',
-    kraken: 'icons/kraken-mount.png',
-    hearbridge: 'icons/hearbridge.png',
-  };
-  const defaults = () => ({
-    ip: '192.168.1.26',
-    apps: [
-      { id: 'pldmgr', name: 'Payload Manager', port: 8084, path: '/', desc: 'Load, install and auto-start payloads.' },
-      { id: 'kraken', name: 'Kraken Mount', port: 8097, path: '/', desc: 'Plays games from SSD, M.2 and USB without installing.' },
-      { id: 'hearbridge', name: 'HearBridge', port: 6767, path: '/', desc: 'PS5 audio on regular Bluetooth headphones.' },
-    ],
-    opened: {},
-    last: null,
-  });
+  // New installs start empty: the first run finds the PS5 and scans it for payload pages.
+  const defaults = () => ({ ip: '', apps: [], opened: {}, last: null });
   function loadCfg() {
     try {
       const c = JSON.parse(Native.getConfig() || '');
@@ -52,13 +39,24 @@
 
   const addr = app => `${cfg.ip}:${app.port}`;
   const urlOf = app => `http://${cfg.ip}:${app.port}${app.path || '/'}`;
-  const iconSrc = app => BUILTIN_ICONS[app.id] || app.icon || (knownFor(app.port, app.name) || {}).icon || `http://${cfg.ip}:${app.port}/favicon.ico`;
+  // Icon order: the payload's own GitHub icon, the copy bundled in the app (offline), the page's icon, its favicon.
+  function iconSources(app) {
+    const k = knownFor(app.port, app.name), list = [];
+    if (k && k.icon) list.push(k.icon);
+    if (k && k.local) list.push(k.local);
+    if (app.icon) list.push(app.icon);
+    if (cfg.ip) list.push(`http://${cfg.ip}:${app.port}/favicon.ico`);
+    return [...new Set(list)];
+  }
   const byId = id => cfg.apps.find(a => a.id === id);
 
   function iconNode(app, cls) {
     const letter = () => el('div', { class: `${cls} letter`, style: `--c:${hue(app.name)}`, text: (app.name || '?').trim().charAt(0).toUpperCase() });
-    const img = el('img', { class: cls, src: iconSrc(app), alt: '', draggable: 'false' });
-    img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
+    const srcs = iconSources(app);
+    if (!srcs.length) return letter();
+    let i = 0;
+    const img = el('img', { class: cls, src: srcs[0], alt: '', draggable: 'false' });
+    img.addEventListener('error', () => { if (++i < srcs.length) img.src = srcs[i]; else img.replaceWith(letter()); });
     return img;
   }
 
@@ -123,13 +121,14 @@
   const bgLayers = document.querySelectorAll('.bg-layer');
   let bgIdx = 0, bgKey = '';
   function setBackground(app) {
-    const key = app ? app.id + iconSrc(app) : '';
+    const srcs = app ? iconSources(app) : [];
+    const key = app ? app.id + srcs.join() : '';
     if (key === bgKey) return;
     bgKey = key;
     bgIdx ^= 1;
     const layer = bgLayers[bgIdx];
     layer.style.backgroundColor = app ? `hsl(${hue(app.name)}, 55%, 30%)` : 'transparent';
-    layer.style.backgroundImage = app ? `url("${iconSrc(app)}")` : 'none';
+    layer.style.backgroundImage = srcs.length ? srcs.map(u => `url("${u}")`).join(', ') : 'none';
     layer.classList.add('show');
     bgLayers[bgIdx ^ 1].classList.remove('show');
   }
@@ -158,7 +157,7 @@
     });
   }
   async function pollAll() {
-    if (polling) return;
+    if (polling || !cfg.ip) return;
     polling = true;
     try {
       const res = await Promise.all(cfg.apps.map(a => probe(a).then(r => [a.id, r])));
@@ -206,8 +205,34 @@
   // ---------- scan the PS5 for payload web pages ----------
   // Checked first and most carefully (plus every app already added): common payload web ports.
   // ---------- known payloads (assets/home/known.js, built from tools/known_payloads.json) ----------
-  const KNOWN = window.KNOWN_PAYLOADS || [];
-  const KNOWN_PORTS = [...new Set(KNOWN.flatMap(k => k.ports).concat([8090, 8000, 80]))];
+  const BUNDLED = window.KNOWN_PAYLOADS || [];
+  const KNOWN_URL = 'https://raw.githubusercontent.com/morsyfadl/PS5-elfs/main/dashboard/known.json';
+  // the live list (newer payloads, icons from GitHub) wins; bundled copies stay as the offline icon fallback
+  function mergeKnown(live) {
+    if (!live || !Array.isArray(live.payloads)) return BUNDLED;
+    const local = Object.fromEntries(BUNDLED.map(k => [k.id, k.local]));
+    return live.payloads.filter(k => k && k.id && Array.isArray(k.ports)).map(k => Object.assign({}, k, { local: local[k.id] || '' }));
+  }
+  let KNOWN = mergeKnown(cfg.knownCache);
+  let KNOWN_PORTS = [];
+  const setKnownPorts = () => { KNOWN_PORTS = [...new Set(KNOWN.flatMap(k => k.ports).concat([8090, 8000, 80]))]; };
+  setKnownPorts();
+  let httpSeq = 0;
+  window.__http = (id, ok, body) => { const f = pending[id]; if (f) { delete pending[id]; f(ok, body); } };
+  function refreshKnown() {
+    const id = 'h' + (++httpSeq);
+    pending[id] = (ok, body) => {
+      if (!ok) return;                                   // offline: keep the cached / bundled list
+      try {
+        const live = JSON.parse(body);
+        if (!Array.isArray(live.payloads) || !live.payloads.length) return;
+        cfg.knownCache = live; saveCfg();
+        KNOWN = mergeKnown(live); setKnownPorts();
+        bgKey = ''; renderGrid();
+      } catch (e) { /* bad download: ignore */ }
+    };
+    Native.httpGet(id, KNOWN_URL);
+  }
   // the known payload on this port; with several (8888 = file manager or zftpd) the page title decides
   function knownFor(port, title) {
     const onPort = KNOWN.filter(k => k.ports.includes(Number(port)));
@@ -359,9 +384,9 @@
       el('div', { class: 'sheet-body' },
         el('h3', { text: 'Console' }),
         el('div', { class: 'group' }, ipField,
-          el('button', { class: 'row-btn', onclick: findPs5 },
+          el('button', { class: 'row-btn', onclick: () => findPs5() },
             el('div', { class: 'grow' }, el('span', { text: 'Find my PS5' }),
-              el('small', { id: 'scan-state', text: 'Looks for Payload Manager (port 8084) on your Wi-Fi' })))),
+              el('small', { id: 'scan-state', text: 'Looks for a PS5 running payloads on your Wi-Fi' })))),
         el('div', { id: 'scan-results' }),
         el('h3', { text: 'Apps' }),
         el('div', { class: 'group', id: 'app-list' }),
@@ -372,7 +397,7 @@
             el('div', { class: 'grow' }, el('span', { text: 'Add manually' }), el('small', { text: 'Enter a port yourself' })))),
         el('h3', { text: 'More' }),
         el('div', { class: 'group' },
-          el('button', { class: 'row-btn danger', onclick: resetAll }, el('span', { text: 'Reset to defaults' }))),
+          el('button', { class: 'row-btn danger', onclick: resetAll }, el('span', { text: 'Remove all apps' }))),
         el('p', { class: 'foot', text: `PS5 elfs ${Native.version() || ''}`.trim() })));
     renderAppList();
     showSheet('settings');
@@ -404,7 +429,9 @@
 
   let scanSeq = 0;
   window.__scan = (id, found) => { const f = pending[id]; if (f) { delete pending[id]; f(found || []); } };
-  function findPs5() {
+  // ports that mean "a jailbroken PS5 with payloads running is here"
+  const FIND_PORTS = '8084,8097,6767,8888,9999,10101,12800,8844';
+  function findPs5(onPicked) {
     const state = $('#scan-state'), out = $('#scan-results');
     state.textContent = 'Searching your Wi-Fi…';
     out.replaceChildren();
@@ -412,23 +439,21 @@
     const timer = setTimeout(() => window.__scan(id, []), 20000);
     pending[id] = found => {
       clearTimeout(timer);
-      if (!found.length) { state.textContent = 'Not found. Is Payload Manager running?'; return; }
+      if (!found.length) { state.textContent = 'Not found. Load a payload with a web page (like Payload Manager) and try again.'; return; }
       state.textContent = found.length === 1 ? 'Found it' : `Found ${found.length} consoles`;
       out.replaceChildren(el('div', { class: 'group', style: 'margin-top:12px' }, ...found.map(ip =>
-        el('button', { class: 'row-btn', onclick: () => { setIp(ip); out.replaceChildren(); state.textContent = 'Done'; } },
+        el('button', { class: 'row-btn', onclick: () => { setIp(ip); out.replaceChildren(); state.textContent = 'Done'; if (typeof onPicked === 'function') onPicked(ip); } },
           el('div', { class: 'grow' }, el('span', { text: ip }), el('small', { text: ip === cfg.ip ? 'Current address' : 'Tap to use this address' })),
           el('span', { class: 'chev', text: '›' })))));
     };
-    Native.scan(id, cfg.ip, 8084);
+    Native.scan(id, cfg.ip, FIND_PORTS);
   }
 
   function resetAll() {
-    const keepIp = cfg.ip;
-    cfg = defaults();
-    cfg.ip = keepIp;
+    cfg.apps = []; cfg.opened = {}; cfg.last = null;
     saveCfg();
-    refreshAll(); startPolling();
-    toast('Apps reset');
+    refreshAll(); updateStatusUi();
+    toast('All apps removed. Tap + to scan again.');
   }
 
   // ---------- app editor ----------
@@ -533,8 +558,35 @@
     }
   });
 
+  // ---------- first run: find the PS5, then scan it ----------
+  function openWelcome() {
+    const ipField = el('label', { class: 'field' }, el('span', { text: 'Or type its IP address' }),
+      el('input', { type: 'text', inputmode: 'decimal', placeholder: '192.168.1.x', autocomplete: 'off', spellcheck: 'false' }));
+    const ipInput = ipField.querySelector('input');
+    const useIp = () => {
+      const v = ipInput.value.trim();
+      if (!IPV4.test(v)) { ipField.classList.add('bad'); return; }
+      setIp(v); closeSheet('settings'); setTimeout(() => openScanner(false), 220);
+    };
+    ipInput.addEventListener('keydown', e => { if (e.key === 'Enter') useIp(); });
+    $('#settings').replaceChildren(
+      el('div', { class: 'sheet-head' }, el('h2', { text: 'Welcome' })),
+      el('div', { class: 'sheet-body' },
+        el('p', { class: 'scan-status', text: 'PS5 elfs puts every payload web page (Payload Manager, Kraken Mount, HearBridge…) in one app. First, find your PS5. It needs to be jailbroken with at least one payload running, and on the same Wi-Fi as this phone.' }),
+        el('div', { class: 'group' },
+          el('button', { class: 'row-btn', onclick: () => findPs5(() => { closeSheet('settings'); setTimeout(() => openScanner(false), 220); }) },
+            el('div', { class: 'grow' }, el('span', { text: 'Find my PS5' }), el('small', { id: 'scan-state', text: 'Searches this Wi-Fi' })))),
+        el('div', { id: 'scan-results' }),
+        el('div', { class: 'group', style: 'margin-top:12px' }, ipField),
+        el('div', { class: 'btn-row' }, el('button', { class: 'btn primary', onclick: useIp, text: 'Continue' }))));
+    showSheet('settings');
+  }
+
   renderGrid();
+  updateStatusUi();
   startPolling();
+  refreshKnown();
+  if (!cfg.ip) setTimeout(openWelcome, 300);
 
   // ---------- browser preview stand-in for the Java bridge ----------
   function makeMock() {
@@ -546,13 +598,13 @@
       saveConfig: j => { try { localStorage.setItem('dash-cfg', j); } catch (e) { /* ignore */ } },
       open: (id, title, url) => toast('Opens in the app: ' + url),
       reload: () => {},
-      probe: (id, host, port) => later(() => window.__probe(id, !!up[port]), 60 + Math.random() * 120),
+      probe: (id, host, port) => later(() => window.__probe(id, !!(window.__mockUp || up)[port]), 60 + Math.random() * 120),
       scan: id => later(() => window.__scan(id, ['192.168.1.26']), 900),
       discover: (id, host, known, deep) => {
-        const pages = [
-          { port: 6767, title: 'HearBridge', icon: 'icons/hearbridge.png' },
+        const pages = window.__mockPages || [
+          { port: 6767, title: 'HearBridge', icon: '' },
           { port: 8084, title: 'Payload Manager v0.6.6 by PLK (f4f0a1)', icon: '' },
-          { port: 8097, title: 'Kraken Mount', icon: 'icons/kraken-mount.png' },
+          { port: 8097, title: 'Kraken Mount', icon: '' },
           { port: 9999, title: 'CheatRunner', icon: '' },
           { port: 8888, title: 'PS5 Web File Manager', icon: '' },
           { port: 8770, title: 'PS4Mount', icon: '' },
@@ -564,7 +616,7 @@
           if (k < pages.length) window.__discoverFound(id, pages[k++]);
           if (pct >= 98) {
             clearInterval(t);
-            window.__discoverFound(id, { port: 8888, icon: 'icons/payload-manager.png', update: true });
+            window.__discoverFound(id, { port: 8888, icon: '', update: true });
             window.__discover(id);
           }
         }, 140);
@@ -572,6 +624,7 @@
       },
       cancelDiscover: () => mockStop(),
       copy: () => {},
+      httpGet: (id, url) => later(() => window.__http(id, !!window.__mockKnown, window.__mockKnown || ''), 50),
       openExternal: url => toast('Opens ' + url),
       haptic: () => {},
       version: () => 'preview',

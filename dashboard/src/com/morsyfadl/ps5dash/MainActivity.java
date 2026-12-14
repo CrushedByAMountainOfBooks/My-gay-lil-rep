@@ -424,13 +424,13 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Looks for port on every address of the phone's Wi-Fi subnet; answers window.__scan(reqId, [ips]). */
+        /** Looks for any of the ports on every address of the phone's Wi-Fi subnet; answers window.__scan(reqId, [ips]). */
         @JavascriptInterface
-        public void scan(final String reqId, final String fallbackIp, final int port) {
+        public void scan(final String reqId, final String fallbackIp, final String portsCsv) {
             pool.execute(new Runnable() {
                 @Override
                 public void run() {
-                    final String found = scanSubnet(fallbackIp, port);
+                    final String found = scanSubnet(fallbackIp, portsCsv);
                     ui.post(new Runnable() { @Override public void run() { callHome("__scan", JSONObject.quote(reqId) + "," + found); } });
                 }
             });
@@ -466,6 +466,37 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void cancelDiscover() {
             discoverCancel.set(true);
+        }
+
+        /** Downloads the payload list from GitHub: window.__http(reqId, ok, body). Only raw.githubusercontent.com. */
+        @JavascriptInterface
+        public void httpGet(final String reqId, final String url) {
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String body = null;
+                    if (url != null && url.startsWith("https://raw.githubusercontent.com/")) {
+                        HttpURLConnection c = null;
+                        try {
+                            c = (HttpURLConnection) new URL(url).openConnection();
+                            c.setConnectTimeout(8000);
+                            c.setReadTimeout(10000);
+                            c.setUseCaches(false);
+                            if (c.getResponseCode() == 200) body = readUpTo(c.getInputStream(), 2 * 1024 * 1024);
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (c != null) c.disconnect();
+                        }
+                    }
+                    final String result = body;
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            callHome("__http", JSONObject.quote(reqId) + "," + (result != null) + "," + JSONObject.quote(result == null ? "" : result));
+                        }
+                    });
+                }
+            });
         }
 
         @JavascriptInterface
@@ -769,18 +800,28 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private static String scanSubnet(String fallbackIp, final int port) {
+    private static String scanSubnet(String fallbackIp, String portsCsv) {
         JSONArray found = new JSONArray();
         final String prefix = subnetPrefix(fallbackIp);
         if (prefix == null) return found.toString();
-        ExecutorService ex = Executors.newFixedThreadPool(48);
+        final List<Integer> ports = new ArrayList<>();
+        for (String part : (portsCsv == null ? "" : portsCsv).split(",")) {
+            try {
+                int p = Integer.parseInt(part.trim());
+                if (p > 0 && p <= 65535 && !skipPort(p)) ports.add(p);
+            } catch (NumberFormatException ignored) { }
+        }
+        ExecutorService ex = Executors.newFixedThreadPool(128);
         List<Future<String>> jobs = new ArrayList<>();
         for (int i = 1; i < 255; i++) {
             final String host = prefix + i;
             jobs.add(ex.submit(new Callable<String>() {
                 @Override
                 public String call() {
-                    return portOpen(host, port, 600) ? host : null;
+                    for (int p : ports) {
+                        if (portOpen(host, p, 500)) return host;
+                    }
+                    return null;
                 }
             }));
         }

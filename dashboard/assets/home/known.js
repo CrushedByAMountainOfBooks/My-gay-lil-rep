@@ -8,7 +8,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "payload manager",
   "repo": "itsPLK/ps5-payload-manager",
-  "icon": "icons/payload-manager.png"
+  "icon": "https://raw.githubusercontent.com/itsPLK/ps5-payload-manager/main/assets/icon0.png",
+  "local": "icons/known/pldmgr.png"
  },
  {
   "id": "kraken",
@@ -18,7 +19,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "kraken",
   "repo": "quer3q/kraken-mount",
-  "icon": "icons/kraken-mount.png"
+  "icon": "https://raw.githubusercontent.com/quer3q/kraken-mount/main/ps5/icon0.png",
+  "local": "icons/known/kraken.png"
  },
  {
   "id": "hearbridge",
@@ -33,7 +35,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "hearbridge",
   "repo": "X-F1REBALL-X/HearBridge-PS5",
-  "icon": "icons/hearbridge.png"
+  "icon": "https://raw.githubusercontent.com/X-F1REBALL-X/HearBridge-PS5/main/assets/icon0.png",
+  "local": "icons/known/hearbridge.png"
  },
  {
   "id": "filemanager",
@@ -44,7 +47,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "file manager",
   "repo": "owendswang/ps5-web-file-manager",
-  "icon": "icons/known/filemanager.png"
+  "icon": "https://raw.githubusercontent.com/owendswang/ps5-web-file-manager/main/assets/icon0.png",
+  "local": "icons/known/filemanager.png"
  },
  {
   "id": "zftpd",
@@ -55,7 +59,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "zftp|zhttp",
   "repo": "seregonwar/zftpd",
-  "icon": "icons/known/zftpd.png"
+  "icon": "https://raw.githubusercontent.com/seregonwar/zftpd/main/assets/zftpd-logo.png",
+  "local": "icons/known/zftpd.png"
  },
  {
   "id": "cheatrunner",
@@ -65,7 +70,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "cheat",
   "repo": "notmaj0r/CheatRunner",
-  "icon": "icons/known/cheatrunner.jpg"
+  "icon": "https://raw.githubusercontent.com/notmaj0r/CheatRunner/main/CheatRunner.png",
+  "local": "icons/known/cheatrunner.png"
  },
  {
   "id": "diskspace",
@@ -75,7 +81,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "disk|space",
   "repo": "igorwojda/ps5-disk-space-analyzer",
-  "icon": "icons/known/diskspace.png"
+  "icon": "https://raw.githubusercontent.com/igorwojda/ps5-disk-space-analyzer/main/assets/icon.png",
+  "local": "icons/known/diskspace.png"
  },
  {
   "id": "pkgmanager",
@@ -85,7 +92,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "pkg",
   "repo": "itsPLK/ps5-pkg-manager",
-  "icon": "icons/known/pkgmanager.png"
+  "icon": "https://raw.githubusercontent.com/itsPLK/ps5-pkg-manager/main/assets/icon0.png",
+  "local": "icons/known/pkgmanager.png"
  },
  {
   "id": "garlic",
@@ -95,7 +103,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "garlic|save",
   "repo": "earthonion/garlic-savemgr",
-  "icon": "icons/known/garlic.png"
+  "icon": "",
+  "local": "icons/known/garlic.png"
  },
  {
   "id": "prefbar",
@@ -105,7 +114,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "prefbar",
   "repo": "X1NONs/PrefBar",
-  "icon": "icons/known/prefbar.jpg"
+  "icon": "https://raw.githubusercontent.com/X1NONs/PrefBar/main/logo.png",
+  "local": "icons/known/prefbar.png"
  },
  {
   "id": "ps4mount",
@@ -115,7 +125,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "ps4 ?mount",
   "repo": "gasb07/ps4mount",
-  "icon": "icons/known/ps4mount.png"
+  "icon": "https://raw.githubusercontent.com/gasb07/ps4mount/main/assets/icon0.png",
+  "local": "icons/known/ps4mount.png"
  },
  {
   "id": "neoenabler",
@@ -125,7 +136,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "neo",
   "repo": "gasb07/NeoEnabler",
-  "icon": "icons/known/neoenabler.png"
+  "icon": "https://raw.githubusercontent.com/gasb07/NeoEnabler/main/assets/icon0.png",
+  "local": "icons/known/neoenabler.png"
  },
  {
   "id": "dumpforge",
@@ -135,7 +147,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "forge",
   "repo": "quer3q/ps5-dump-forge",
-  "icon": "icons/known/dumpforge.png"
+  "icon": "https://raw.githubusercontent.com/quer3q/ps5-dump-forge/main/ps5/icon0.png",
+  "local": "icons/known/dumpforge.png"
  },
  {
   "id": "appdumper",
@@ -145,7 +158,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "dump",
   "repo": "EchoStretch/ps5-app-dumper",
-  "icon": "icons/known/appdumper.png"
+  "icon": "https://raw.githubusercontent.com/EchoStretch/ps5-app-dumper/main/assets/tile/icon0.png",
+  "local": "icons/known/appdumper.png"
  },
  {
   "id": "bfpilot",
@@ -155,7 +169,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "pilot",
   "repo": "ItsBlurf/BFpilot",
-  "icon": "icons/known/bfpilot.jpg"
+  "icon": "https://raw.githubusercontent.com/ItsBlurf/BFpilot/main/assets-app/icon0.png",
+  "local": "icons/known/bfpilot.png"
  },
  {
   "id": "websrv",
@@ -165,7 +180,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "websrv|index of",
   "repo": "ps5-payload-dev/websrv",
-  "icon": "icons/known/websrv.png"
+  "icon": "https://raw.githubusercontent.com/ps5-payload-dev/websrv/master/icon0.png",
+  "local": "icons/known/websrv.png"
  },
  {
   "id": "shadowmount",
@@ -175,7 +191,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "shadow",
   "repo": "drakmor/ShadowMountPlus",
-  "icon": "icons/known/shadowmount.png"
+  "icon": "https://raw.githubusercontent.com/drakmor/ShadowMountPlus/1.7/smp_icon.png",
+  "local": "icons/known/shadowmount.png"
  },
  {
   "id": "etahen-dpi",
@@ -185,7 +202,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "etahen|dpi|direct|pkg",
   "repo": "etaHEN/etaHEN",
-  "icon": "icons/known/etahen-dpi.jpg"
+  "icon": "https://raw.githubusercontent.com/etaHEN/etaHEN/main/Source%20Code/ETAHEN.png",
+  "local": "icons/known/etahen-dpi.png"
  },
  {
   "id": "patchsystem",
@@ -195,7 +213,8 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "patch",
   "repo": "illusionyy/ps-patch-system",
-  "icon": "icons/known/patchsystem.jpg"
+  "icon": "",
+  "local": "icons/known/patchsystem.png"
  },
  {
   "id": "exporter",
@@ -205,6 +224,7 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "exporter|metric",
   "repo": "Marice/ps5-exporter",
-  "icon": "icons/known/exporter.jpg"
+  "icon": "",
+  "local": "icons/known/exporter.png"
  }
 ];

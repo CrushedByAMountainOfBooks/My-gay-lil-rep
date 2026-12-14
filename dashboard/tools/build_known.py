@@ -1,58 +1,85 @@
 #!/usr/bin/env python3
-"""Builds assets/home/known.js (the known-payload database) from tools/known_payloads.json.
+"""Builds the app's payload database from dashboard/tools/known_payloads.json.
 
-Ports, names and GitHub repos are hand-checked in known_payloads.json.
-Icons come from Payload Manager's official catalogue (itsPLK/ps5-payloads-mirror) and are
-bundled into the app, so they show even when a payload's own page has no icon.
-If the catalogue can't be reached, the icons already in the repo are kept.
+Ports, names and GitHub repos are hand-checked in known_payloads.json. Icons come from each
+payload's own GitHub repo (tools/github_icons.py), else from Payload Manager's official catalogue.
+
+Writes:
+  dashboard/known.json             the live copy the app downloads at start (icons = GitHub URLs)
+  dashboard/assets/home/known.js   the copy bundled in the APK, used offline
+  dashboard/assets/home/icons/known/<id>.*   bundled icon files for offline use
+If GitHub can't be reached, the files already in the repo are kept.
 """
-import base64, json, sys, urllib.request
+import base64, io, json, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-HOME = HERE.parent / "assets" / "home"
-OUT_DIR = HOME / "icons" / "known"
-MIRROR = "https://raw.githubusercontent.com/itsPLK/ps5-payloads-mirror/main/"
+DASH = HERE.parent
+HOME = DASH / "assets" / "home"
+ICON_DIR = HOME / "icons" / "known"
+sys.path.insert(0, str(DASH.parent / "tools"))
+import github_icons  # noqa: E402
 
-def fetch(name):
-    with urllib.request.urlopen(MIRROR + name, timeout=60) as r:
-        return json.loads(r.read())
+EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg", "image/gif": "gif"}
+
+
+def small(data, ext):
+    """Bundled offline copies are shrunk to 192 px (the live ones come full size from GitHub)."""
+    if ext == "svg":
+        return data, ext
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)).convert("RGBA")
+        if max(im.size) > 192:
+            im.thumbnail((192, 192), Image.LANCZOS)
+        out = io.BytesIO()
+        im.save(out, "PNG", optimize=True)
+        return out.getvalue(), "png"
+    except Exception:
+        return data, ext
+
 
 def main():
     db = json.loads((HERE / "known_payloads.json").read_text())
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        catalog = {p["name"]: p for p in fetch("payloads.json")}
-        icons = fetch("icons.json")
-        icons = icons.get("icons", icons)
-    except Exception as e:
-        print(f"WARN catalogue unreachable ({e}); keeping bundled icons", file=sys.stderr)
-        catalog, icons = {}, {}
-
-    out = []
+    old = {}
+    if (DASH / "known.json").exists():
+        old = {e["id"]: e for e in json.loads((DASH / "known.json").read_text()).get("payloads", [])}
+    ICON_DIR.mkdir(parents=True, exist_ok=True)
+    live, bundled = [], []
     for e in db:
-        entry = {k: e[k] for k in ("id", "name", "ports", "match", "repo")}
-        icon = e.get("icon")
-        if not icon and e.get("catalog"):
-            key = (catalog.get(e["catalog"]) or {}).get("icon_key")
-            uri = icons.get(key) if key else None
-            if uri and uri.startswith("data:image/"):
-                mime, b64 = uri[5:].split(";base64,", 1)
-                ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg", "image/gif": "gif"}.get(mime, "png")
-                for old in OUT_DIR.glob(e["id"] + ".*"):
-                    old.unlink()
-                (OUT_DIR / f"{e['id']}.{ext}").write_bytes(base64.b64decode(b64))
-            existing = sorted(OUT_DIR.glob(e["id"] + ".*"))
-            if existing:
-                icon = f"icons/known/{existing[0].name}"
-        entry["icon"] = icon or ""
-        out.append(entry)
+        base = {k: e[k] for k in ("id", "name", "ports", "match", "repo")}
+        url = e.get("icon_url") or github_icons.find_icon_url(e["repo"]) or old.get(e["id"], {}).get("icon", "")
+        data = ext = None
+        try:
+            if url:
+                data, ext = github_icons.download(url), url.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg")
+            else:
+                uri = github_icons.catalog_icon(e["repo"])
+                if uri:
+                    mime, b64 = uri[5:].split(";base64,", 1)
+                    data, ext = base64.b64decode(b64), EXT.get(mime, "png")
+        except Exception as err:
+            print(f"WARN {e['repo']}: {err}", file=sys.stderr)
+        if data:
+            for f in ICON_DIR.glob(e["id"] + ".*"):
+                f.unlink()
+            data, ext = small(data, ext)
+            (ICON_DIR / f"{e['id']}.{ext}").write_bytes(data)
+        local = sorted(ICON_DIR.glob(e["id"] + ".*"))
+        local_path = f"icons/known/{local[0].name}" if local else ""
+        inline = ""
+        if not url and local:   # catalogue-only icon: ship it inline so the live list doesn't depend on the APK
+            raw = local[0].read_bytes()
+            inline = "data:image/%s;base64,%s" % ({"jpg": "jpeg"}.get(local[0].suffix[1:], local[0].suffix[1:]), base64.b64encode(raw).decode())
+        live.append(dict(base, icon=url or inline))
+        bundled.append(dict(base, icon=url or "", local=local_path))
+        print(f"{e['id']:12s} {url or ('catalogue icon' if local_path else 'NO ICON')}")
 
+    (DASH / "known.json").write_text(json.dumps({"version": 1, "payloads": live}, indent=1) + "\n")
     js = "// Generated by tools/build_known.py from tools/known_payloads.json. Do not edit by hand.\n"
-    js += "window.KNOWN_PAYLOADS = " + json.dumps(out, indent=1) + ";\n"
+    js += "window.KNOWN_PAYLOADS = " + json.dumps(bundled, indent=1) + ";\n"
     (HOME / "known.js").write_text(js)
-    with_icons = sum(1 for e in out if e["icon"])
-    print(f"known.js: {len(out)} payloads, {with_icons} with icons")
+
 
 if __name__ == "__main__":
     main()

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Rebuild payloads.json and icons.json for PS5 Payload Manager.
 
+Add a payload by adding {"repo": "owner/name", "asset": "regex for the release file"} to
+sources.json. Everything else is filled in from GitHub: the name (repo name), the description
+(repo description), and the icon (found in the repo itself, else the one Payload Manager's
+official catalogue uses). Any of "id", "name", "description", "category", "icon" in
+sources.json overrides the automatic value.
+
 - payloads.json: one entry per repo in sources.json, from its latest GitHub release.
   Download links point at the author's own release; every entry carries a SHA-256.
 - icons.json: every image in icons/ (PNG/JPEG/SVG), resized to 128x128 and squeezed
@@ -108,7 +114,7 @@ def build_icons():
     icons = {}
     if icon_dir.is_dir():
         for p in sorted(icon_dir.iterdir()):
-            if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".svg"):
+            if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
                 icons[p.stem] = encode_icon(p)
     (ROOT / "icons.json").write_text(json.dumps({"icons": icons}, indent=2) + "\n")
     return icons
@@ -116,8 +122,54 @@ def build_icons():
 
 # ---------- main ----------
 
+sys.path.insert(0, str(ROOT / "tools"))
+import github_icons  # noqa: E402
+
+
+def fill_defaults(src):
+    """Name, id, description and icon key from GitHub when sources.json leaves them out."""
+    repo_name = src["repo"].split("/")[-1]
+    src.setdefault("id", re.sub(r"[^a-z0-9]+", "-", repo_name.lower()).strip("-"))
+    src.setdefault("icon", src["id"])
+    if "name" not in src or "description" not in src:
+        try:
+            info = github_icons.repo_info(src["repo"])
+        except Exception:
+            info = {}
+        src.setdefault("name", repo_name)
+        src.setdefault("description", info.get("description") or "")
+    return src
+
+
+def fetch_missing_icon(src):
+    """Saves icons/<icon>.<ext> from the payload's own repo (or the official catalogue) if there's none yet."""
+    icon_dir = ROOT / "icons"
+    icon_dir.mkdir(exist_ok=True)
+    if list(icon_dir.glob(src["icon"] + ".*")):
+        return
+    url = github_icons.find_icon_url(src["repo"])
+    try:
+        if url:
+            data, ext = github_icons.download(url), url.rsplit(".", 1)[-1].lower()
+        else:
+            uri = github_icons.catalog_icon(src["repo"])
+            if not uri:
+                print(f"WARN {src['repo']}: no icon found; it will use the default", file=sys.stderr)
+                return
+            mime, b64 = uri[5:].split(";base64,", 1)
+            data, ext = base64.b64decode(b64), {"image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg"}.get(mime, "png")
+        if ext == "jpeg":
+            ext = "jpg"
+        (icon_dir / f"{src['icon']}.{ext}").write_bytes(data)
+        print(f"icon for {src['repo']}: {url or 'official catalogue'}")
+    except Exception as e:
+        print(f"WARN {src['repo']}: icon download failed ({e})", file=sys.stderr)
+
+
 def main():
-    sources = json.loads((ROOT / "sources.json").read_text())
+    sources = [fill_defaults(s) for s in json.loads((ROOT / "sources.json").read_text())]
+    for src in sources:
+        fetch_missing_icon(src)
     icons = build_icons()
 
     out_path = ROOT / "payloads.json"
