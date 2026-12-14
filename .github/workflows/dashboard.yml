@@ -30,6 +30,9 @@ jobs:
           (yes || true) | "$SDKM" --licenses > /dev/null
           "$SDKM" --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
+      - name: Refresh known-payload icons from Payload Manager's catalogue
+        run: python3 -I dashboard/tools/build_known.py
+
       - name: Build APK
         env:
           VERSION_CODE: ${{ github.run_number }}

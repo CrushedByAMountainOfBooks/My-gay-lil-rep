@@ -52,7 +52,7 @@
 
   const addr = app => `${cfg.ip}:${app.port}`;
   const urlOf = app => `http://${cfg.ip}:${app.port}${app.path || '/'}`;
-  const iconSrc = app => BUILTIN_ICONS[app.id] || app.icon || `http://${cfg.ip}:${app.port}/favicon.ico`;
+  const iconSrc = app => BUILTIN_ICONS[app.id] || app.icon || (knownFor(app.port, app.name) || {}).icon || `http://${cfg.ip}:${app.port}/favicon.ico`;
   const byId = id => cfg.apps.find(a => a.id === id);
 
   function iconNode(app, cls) {
@@ -179,7 +179,8 @@
       item('Open', () => openApp(app)),
       item('Copy address', () => { Native.copy(urlOf(app)); toast('Address copied'); }),
       item('Reload page fresh', () => { Native.reload(app.id); toast('It will load fresh next time'); }),
-      item('Edit', () => openEditor(app)));
+      item('Edit', () => openEditor(app)),
+      (app.repo || knownFor(app.port, app.name)) && item('Project on GitHub', () => Native.openExternal('https://github.com/' + (app.repo || knownFor(app.port, app.name).repo))));
     menu.hidden = false; $('#scrim').hidden = false;
     const r = anchor.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
     menu.style.left = Math.max(12, Math.min(r.left, innerWidth - mw - 12)) + 'px';
@@ -204,30 +205,20 @@
 
   // ---------- scan the PS5 for payload web pages ----------
   // Checked first and most carefully (plus every app already added): common payload web ports.
-  // Web ports of known payloads, from their source code and READMEs (checked first, so they show in seconds).
-  const KNOWN_PORTS = [
-    8084,                                     // Payload Manager
-    8097,                                     // Kraken Mount
-    6767, 6768, 6769, 6770, 6771, 6772,       // HearBridge (6767, next free if taken)
-    8888, 8889,                               // PS5 Web File Manager (next free if taken), zftpd
-    9999,                                     // CheatRunner
-    8833,                                     // Disk Space Analyzer
-    8844,                                     // PKG-Manager
-    8082,                                     // garlic-savemgr
-    8998,                                     // PrefBar
-    8770,                                     // ps4mount
-    8765,                                     // NeoEnabler
-    8095,                                     // ps5-dump-forge
-    8081, 8099,                               // ps5-app-dumper
-    5905,                                     // BFpilot
-    8080,                                     // websrv
-    10101,                                    // ShadowMount+
-    12800,                                    // etaHEN
-    23900,                                    // ps-patch-system
-    9100, 9160,                               // ps5-exporter, ps5-homeassistant
-    8090, 8000, 80];
-  // "PS5 Payload Manager" -> "Payload Manager"
-  const cleanName = t => (t.replace(/^PS5[\s_-]+/i, '').trim() || t);
+  // ---------- known payloads (assets/home/known.js, built from tools/known_payloads.json) ----------
+  const KNOWN = window.KNOWN_PAYLOADS || [];
+  const KNOWN_PORTS = [...new Set(KNOWN.flatMap(k => k.ports).concat([8090, 8000, 80]))];
+  // the known payload on this port; with several (8888 = file manager or zftpd) the page title decides
+  function knownFor(port, title) {
+    const onPort = KNOWN.filter(k => k.ports.includes(Number(port)));
+    if (!onPort.length) return null;
+    const t = (title || '').toLowerCase();
+    return onPort.find(k => k.match && new RegExp(k.match, 'i').test(t)) || (!t || /^port \d+$/.test(t) ? onPort[0] : null);
+  }
+  // "Payload Manager v0.6.6 by PLK (f4f0…)" -> "Payload Manager", "PrefBar — Control Center" -> "PrefBar"
+  const cleanName = t => (t.replace(/^PS5[\s_-]+/i, '')
+    .replace(/\s+v?\d+(\.\d+)+.*$/i, '').replace(/\s+by\s+.*$/i, '').replace(/\s+[—–|·-]\s+.*$/, '').trim() || t);
+
   let discId = null, discSeq = 0, discOnFound = null, discOnDone = null;
   window.__discoverProgress = (id, pct, label) => {
     if (id !== discId) return;
@@ -273,17 +264,20 @@
     discOnFound = page => {
       if (page.update) {                     // a late icon for a page already listed
         const known = found.get(page.port), row = rowsByPort.get(page.port);
-        if (!known || !page.icon) return;
+        if (!known || !page.icon || knownFor(page.port, known.title)) return;   // database icons win
         known.icon = page.icon;
         const old = row && row.querySelector('.app-ico');
-        if (old) old.replaceWith(iconNode({ id: 'scan-' + page.port, name: known.title, port: page.port, icon: page.icon }, 'app-ico'));
+        if (old) old.replaceWith(iconNode({ id: 'scan-' + page.port, name: known.name, port: page.port, icon: page.icon }, 'app-ico'));
         return;
       }
       if (found.has(page.port)) return;
       found.set(page.port, page);
-      const exists = cfg.apps.some(a => Number(a.port) === page.port);
-      const named = !/^Port \d+$/.test(page.title);
-      page.name = named ? cleanName(page.title) : page.title;
+      const existing = cfg.apps.find(a => Number(a.port) === page.port);
+      const exists = !!existing;
+      const known = knownFor(page.port, page.title);
+      const named = !!known || !/^Port \d+$/.test(page.title);
+      page.name = existing ? existing.name : known ? known.name : named ? cleanName(page.title) : page.title;
+      if (known) { page.repo = known.repo; if (known.icon) page.icon = known.icon; }
       const app = { id: 'scan-' + page.port, name: page.name, port: page.port, icon: page.icon || '' };
       const nameInput = el('input', { class: 'name-input', value: page.name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Name' });
       nameInput.addEventListener('click', e => e.stopPropagation());
@@ -325,7 +319,7 @@
     addBtn.onclick = () => {
       stopScan();
       for (const page of chosen) {
-        cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: (page.name || '').trim() || page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
+        cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: (page.name || '').trim() || page.title, port: page.port, path: '/', desc: '', icon: page.icon || '', repo: page.repo || '' });
       }
       const n = chosen.size;
       saveCfg(); refreshAll(); pollAll();
@@ -557,11 +551,12 @@
       discover: (id, host, known, deep) => {
         const pages = [
           { port: 6767, title: 'HearBridge', icon: 'icons/hearbridge.png' },
-          { port: 8084, title: 'PS5 Payload Manager', icon: 'icons/payload-manager.png' },
+          { port: 8084, title: 'Payload Manager v0.6.6 by PLK (f4f0a1)', icon: '' },
           { port: 8097, title: 'Kraken Mount', icon: 'icons/kraken-mount.png' },
           { port: 9999, title: 'CheatRunner', icon: '' },
           { port: 8888, title: 'PS5 Web File Manager', icon: '' },
-          { port: 9295, title: 'Port 9295', icon: '' }];
+          { port: 8770, title: 'PS4Mount', icon: '' },
+          { port: 8998, title: 'PrefBar — Control Center', icon: '' }];
         let k = 0, pct = 0;
         const t = setInterval(() => {
           pct = Math.min(98, pct + 12);
@@ -577,6 +572,7 @@
       },
       cancelDiscover: () => mockStop(),
       copy: () => {},
+      openExternal: url => toast('Opens ' + url),
       haptic: () => {},
       version: () => 'preview',
     };

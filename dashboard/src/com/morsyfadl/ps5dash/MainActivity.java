@@ -469,6 +469,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openExternal(final String url) {
+            if (url == null || !url.startsWith("https://github.com/")) return;   // only project pages
+            ui.post(new Runnable() { @Override public void run() { MainActivity.this.openExternal(url); } });
+        }
+
+        @JavascriptInterface
         public void copy(final String text) {
             ui.post(new Runnable() {
                 @Override
@@ -515,11 +521,14 @@ public class MainActivity extends Activity {
 
     /**
      * Ports never touched by the scan: payload loaders run whatever bytes they receive
-     * (elfldr/etaHEN 9020-9030, 9090), and the FTP/shell/log/debug servers aren't web pages.
+     * (elfldr/etaHEN 9020-9030, 9090), the FTP/shell/log/debug servers aren't web pages,
+     * and some ports belong to the console itself or to payload control channels.
      */
     private static boolean skipPort(int p) {
         return (p >= 9020 && p <= 9030) || p == 9090 || p == 21 || p == 22 || p == 23 || p == 744 || p == 755
-                || p == 1337 || p == 2121 || p == 2323 || p == 3232;
+                || p == 1337 || p == 2121 || p == 2323 || p == 3232
+                || p == 9295        // the PS5's own Remote Play service, not a payload
+                || p == 28888;      // zftpd's control port (used to shut a running copy down)
     }
 
     private static void discoverPages(final String host, String knownCsv, boolean deep, final Listener out, final AtomicBoolean cancel) {
