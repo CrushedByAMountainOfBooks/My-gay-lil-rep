@@ -35,7 +35,7 @@ when it starts, so new entries reach everyone without an app update.
 ## Bonus: a Payload Manager source
 
 This repo is also a custom source for [PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager)
-with HearBridge, Kraken Mount and VI-Patch, updated daily from their releases:
+with HearBridge, Kraken Mount and VI-Patch, updated every 3 hours from their releases:
 
 ```
 https://raw.githubusercontent.com/morsyfadl/PS5-elfs/main/payloads.json

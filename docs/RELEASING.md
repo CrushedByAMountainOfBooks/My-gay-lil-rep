@@ -22,6 +22,6 @@ updates signed with the same key. Without the secrets, release builds stop with 
 
 ## What updates by itself
 
-- `payloads.json` / `icons.json` (the Payload Manager source): daily, from the payloads' releases.
-- `dashboard/known.json` (the app's payload list and icon links): daily, from
+- `payloads.json` / `icons.json` (the Payload Manager source): every 3 hours, from the payloads' releases.
+- `dashboard/known.json` (the app's payload list and icon links): every 3 hours, from
   `dashboard/tools/known_payloads.json` and the payloads' GitHub repos. The app downloads it at start.

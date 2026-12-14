@@ -2,7 +2,7 @@ name: Update catalog and payload list
 
 on:
   schedule:
-    - cron: "17 3 * * *"   # daily, 05:17 Cairo
+    - cron: "17 */3 * * *"   # every 3 hours
   workflow_dispatch:        # "Run workflow" button for an instant refresh
   push:
     branches: [main]      # not on version tags
