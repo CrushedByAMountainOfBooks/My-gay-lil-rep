@@ -34,12 +34,16 @@ jobs:
           (yes || true) | "$SDKM" --licenses > /dev/null
           "$SDKM" --install "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Refresh the payload list and icons from GitHub
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pip install --quiet pillow
-          python3 -I dashboard/tools/build_known.py
+          python dashboard/tools/build_known.py
 
       - name: Version
         id: v
