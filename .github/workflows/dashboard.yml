@@ -16,9 +16,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -39,8 +39,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view dashboard > /dev/null 2>&1 || \
-            gh release create dashboard --title "PS5 Dashboard" --latest=false \
-              --notes "Android app. Open this page on your phone and download PS5-Dashboard.apk."
-          gh release upload dashboard dashboard/build/PS5-Dashboard.apk --clobber
-          gh release edit dashboard --notes "Android app, build ${{ github.run_number }} ($(date -u +%Y-%m-%d)). Open this page on your phone and download PS5-Dashboard.apk."
+          NOTES="PS5 elfs Android app, build ${{ github.run_number }} ($(date -u +%Y-%m-%d)). Open this page on your phone and download PS5-elfs.apk."
+          gh release view dashboard > /dev/null 2>&1 || gh release create dashboard --title "PS5 elfs app" --latest=false --notes "$NOTES"
+          gh release upload dashboard dashboard/build/PS5-elfs.apk --clobber
+          gh release delete-asset dashboard PS5-Dashboard.apk --yes 2>/dev/null || true
+          gh release edit dashboard --title "PS5 elfs app" --notes "$NOTES"

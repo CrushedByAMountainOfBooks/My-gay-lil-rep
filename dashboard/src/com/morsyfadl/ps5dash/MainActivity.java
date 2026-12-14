@@ -40,7 +40,10 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
+import java.net.URL;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -51,6 +54,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -104,6 +113,7 @@ public class MainActivity extends Activity {
         WebSettings hs = home.getSettings();
         hs.setSupportZoom(false);
         hs.setBuiltInZoomControls(false);
+        hs.setTextZoom(100); // the home screen keeps its PS5 layout even with large system fonts
         home.addJavascriptInterface(new Bridge(), "Native");
         home.setWebViewClient(new WebViewClient() {
             @Override
@@ -424,6 +434,23 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Finds every web page on the PS5: window.__discoverProgress(reqId, pct), then window.__discover(reqId, [{port,title,icon}]). */
+        @JavascriptInterface
+        public void discover(final String reqId, final String host) {
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final String found = discoverPages(host, new Progress() {
+                        @Override
+                        public void report(final int pct) {
+                            ui.post(new Runnable() { @Override public void run() { callHome("__discoverProgress", JSONObject.quote(reqId) + "," + pct); } });
+                        }
+                    });
+                    ui.post(new Runnable() { @Override public void run() { callHome("__discover", JSONObject.quote(reqId) + "," + found); } });
+                }
+            });
+        }
+
         @JavascriptInterface
         public void copy(final String text) {
             ui.post(new Runnable() {
@@ -462,6 +489,152 @@ public class MainActivity extends Activity {
         } finally {
             try { s.close(); } catch (Exception ignored) { }
         }
+    }
+
+    private interface Progress {
+        void report(int pct);
+    }
+
+    /**
+     * Ports never touched by the scan: payload loaders run whatever bytes they receive
+     * (elfldr/etaHEN 9020-9030, 9090), and the FTP/shell/log/debug servers aren't web pages.
+     */
+    private static boolean skipPort(int p) {
+        return (p >= 9020 && p <= 9030) || p == 9090 || p == 21 || p == 22 || p == 23 || p == 744 || p == 755
+                || p == 1337 || p == 2121 || p == 2323 || p == 3232;
+    }
+
+    private static String discoverPages(final String host, final Progress progress) {
+        final ConcurrentLinkedQueue<Integer> open = new ConcurrentLinkedQueue<>();
+        final AtomicInteger done = new AtomicInteger();
+        final int total = 65535;
+        final CountDownLatch latch = new CountDownLatch(total);
+        ExecutorService ex = Executors.newFixedThreadPool(192);
+        for (int port = 1; port <= total; port++) {
+            final int p = port;
+            ex.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (!skipPort(p) && portOpen(host, p, 350)) open.add(p);
+                    } finally {
+                        done.incrementAndGet();
+                        latch.countDown();
+                    }
+                }
+            });
+        }
+        int last = -1;
+        try {
+            while (!latch.await(400, TimeUnit.MILLISECONDS)) {
+                int pct = (int) (done.get() * 90L / total);
+                if (pct != last) { progress.report(pct); last = pct; }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        ex.shutdownNow();
+        progress.report(92);
+
+        List<Integer> ports = new ArrayList<>(open);
+        Collections.sort(ports);
+        JSONArray out = new JSONArray();
+        for (int port : ports) {
+            try {
+                JSONObject page = identify(host, port);
+                if (page != null) out.put(page);
+            } catch (Exception ignored) { }
+        }
+        progress.report(100);
+        return out.toString();
+    }
+
+    private static final Pattern TITLE = Pattern.compile("<title[^>]*>([^<]*)</title>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LINK = Pattern.compile("<link\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REL = Pattern.compile("rel\\s*=\\s*[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HREF = Pattern.compile("href\\s*=\\s*[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
+
+    /** GET / on an open port: null if it isn't a web page, else {port, title, icon}. */
+    private static JSONObject identify(String host, int port) throws Exception {
+        String base = "http://" + host + ":" + port;
+        HttpURLConnection c = (HttpURLConnection) new URL(base + "/").openConnection();
+        c.setConnectTimeout(2000);
+        c.setReadTimeout(3000);
+        c.setInstanceFollowRedirects(true);
+        String html;
+        try {
+            int code = c.getResponseCode();
+            if (code <= 0) return null;
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            html = in == null ? "" : readUpTo(in, 96 * 1024);
+        } finally {
+            c.disconnect();
+        }
+        String title = "";
+        Matcher t = TITLE.matcher(html);
+        if (t.find()) title = t.group(1).replaceAll("\\s+", " ").trim();
+        title = title.replaceAll("(?i)\\s+v?\\d+(\\.\\d+)+\\S*$", "").trim(); // "Kraken Mount v0.5.0" -> "Kraken Mount"
+        if (title.isEmpty() || title.contains("[[")) title = "Port " + port;
+
+        // icon: the page's own <link rel=icon>/<link rel=apple-touch-icon>, then /app-icon.png, then /favicon.ico
+        List<String> candidates = new ArrayList<>();
+        Matcher l = LINK.matcher(html);
+        List<String> touch = new ArrayList<>(), icons = new ArrayList<>();
+        while (l.find()) {
+            String tag = l.group();
+            Matcher r = REL.matcher(tag), h = HREF.matcher(tag);
+            if (!r.find() || !h.find()) continue;
+            String rel = r.group(1).toLowerCase();
+            String abs = absolute(base, h.group(1));
+            if (abs == null) continue;
+            if (rel.contains("apple-touch-icon")) touch.add(abs);
+            else if (rel.contains("icon")) icons.add(abs);
+        }
+        candidates.addAll(touch);
+        for (String i : icons) if (!i.endsWith(".svg")) candidates.add(i);
+        for (String i : icons) if (i.endsWith(".svg")) candidates.add(i);
+        candidates.add(base + "/app-icon.png");
+        candidates.add(base + "/favicon.ico");
+        String icon = "";
+        for (String u : candidates) {
+            if (isImage(u)) { icon = u; break; }
+        }
+        JSONObject o = new JSONObject();
+        o.put("port", port);
+        o.put("title", title);
+        o.put("icon", icon);
+        return o;
+    }
+
+    private static String absolute(String base, String href) {
+        if (href == null || href.isEmpty() || href.startsWith("data:")) return null;
+        try {
+            return new URL(new URL(base + "/"), href).toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isImage(String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(2000);
+            String type = c.getContentType();
+            return c.getResponseCode() == 200 && type != null && type.toLowerCase().startsWith("image/");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static String readUpTo(InputStream in, int max) throws Exception {
+        byte[] buf = new byte[max];
+        int n = 0, r;
+        while (n < max && (r = in.read(buf, n, max - n)) > 0) n += r;
+        return new String(buf, 0, n, "UTF-8");
     }
 
     private static String subnetPrefix(String fallbackIp) {

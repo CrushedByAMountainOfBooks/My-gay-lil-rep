@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds PS5-Dashboard.apk with the plain Android SDK tools (no Gradle).
+# Builds PS5-elfs.apk with the plain Android SDK tools (no Gradle).
 # Needs: ANDROID_HOME with platforms;android-$API and build-tools;$BT, plus a JDK.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -38,7 +38,7 @@ echo "== sign"
 "$TOOLS/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
 "$TOOLS/apksigner" sign --ks signing.keystore --ks-key-alias dash \
   --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
-  --out build/PS5-Dashboard.apk build/aligned.apk
-"$TOOLS/apksigner" verify --print-certs build/PS5-Dashboard.apk | head -3
-"$TOOLS/aapt2" dump badging build/PS5-Dashboard.apk | head -4
-ls -l build/PS5-Dashboard.apk
+  --out build/PS5-elfs.apk build/aligned.apk
+"$TOOLS/apksigner" verify --print-certs build/PS5-elfs.apk | head -3
+"$TOOLS/aapt2" dump badging build/PS5-elfs.apk | head -4
+ls -l build/PS5-elfs.apk

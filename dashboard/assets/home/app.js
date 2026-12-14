@@ -52,7 +52,7 @@
 
   const addr = app => `${cfg.ip}:${app.port}`;
   const urlOf = app => `http://${cfg.ip}:${app.port}${app.path || '/'}`;
-  const iconSrc = app => BUILTIN_ICONS[app.id] || `http://${cfg.ip}:${app.port}/favicon.ico`;
+  const iconSrc = app => BUILTIN_ICONS[app.id] || app.icon || `http://${cfg.ip}:${app.port}/favicon.ico`;
   const byId = id => cfg.apps.find(a => a.id === id);
 
   function iconNode(app, cls) {
@@ -73,10 +73,10 @@
         el('div', { class: 'sub' }));
       bindPress(tile, () => openApp(app), () => openMenu(app, tile));
       return tile;
-    }), el('button', { class: 'tile add', 'aria-label': 'Add app', onclick: () => openEditor(null), style: `animation-delay:${cfg.apps.length * 40}ms` },
+    }), el('button', { class: 'tile add', 'aria-label': 'Add apps', onclick: e => openAddMenu(e.currentTarget), style: `animation-delay:${cfg.apps.length * 40}ms` },
       el('div', { class: 'art' }, '+'),
-      el('div', { class: 'name', text: 'Add app' }),
-      el('div', { class: 'sub', text: 'Any payload page' })));
+      el('div', { class: 'name', text: 'Add apps' }),
+      el('div', { class: 'sub', text: 'Scan or add' })));
     updateStatusUi();
     setBackground(byId(cfg.last) || cfg.apps[0]);
   }
@@ -188,6 +188,80 @@
   }
   function closeMenu() { $('#menu').hidden = true; $('#scrim').hidden = true; }
 
+  function openAddMenu(anchor) {
+    const menu = $('#menu');
+    const item = (text, fn) => el('button', { text, onclick: () => { closeMenu(); fn(); } });
+    menu.replaceChildren(
+      el('div', { class: 'menu-head' }, el('b', { text: 'Add apps' }), el('span', { text: cfg.ip })),
+      item('Scan PS5 for payloads', openScanner),
+      item('Add manually', () => openEditor(null)));
+    menu.hidden = false; $('#scrim').hidden = false;
+    const r = anchor.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
+    menu.style.left = Math.max(12, Math.min(r.left, innerWidth - mw - 12)) + 'px';
+    menu.style.top = (r.bottom + 8 + mh > innerHeight ? Math.max(12, r.top - mh - 8) : r.bottom + 8) + 'px';
+    Native.haptic();
+  }
+
+  // ---------- scan the PS5 for payload web pages ----------
+  let discSeq = 0;
+  window.__discoverProgress = (id, pct) => { if (id === discId) { const bar = $('#scan-bar'); if (bar) bar.style.width = pct + '%'; } };
+  window.__discover = (id, found) => { const f = pending[id]; if (f) { delete pending[id]; f(found || []); } };
+  let discId = null;
+  function openScanner() {
+    closeMenu();
+    const status = el('p', { class: 'scan-status', text: `Checking every port on ${cfg.ip} for payload web pages. Payload loader ports are skipped.` });
+    const bar = el('i', { id: 'scan-bar' });
+    const list = el('div');
+    const addBtn = el('button', { class: 'btn primary', disabled: true, text: 'Add selected' });
+    $('#editor').replaceChildren(
+      el('div', { class: 'sheet-head' },
+        el('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => closeSheet('editor') }, '‹'),
+        el('h2', { text: 'Scan PS5' })),
+      el('div', { class: 'sheet-body' }, status, el('div', { class: 'progress' }, bar), list,
+        el('div', { class: 'btn-row' }, addBtn)));
+    showSheet('editor');
+
+    const id = discId = 'd' + (++discSeq);
+    const timer = setTimeout(() => window.__discover(id, []), 240000);
+    pending[id] = found => {
+      clearTimeout(timer);
+      bar.style.width = '100%';
+      if (!found.length) {
+        status.textContent = `No web pages found on ${cfg.ip}. Load your payloads on the PS5 first, then scan again.`;
+        return;
+      }
+      const chosen = new Set();
+      const rows = found.map(page => {
+        const exists = cfg.apps.some(a => Number(a.port) === page.port);
+        const named = !/^Port \d+$/.test(page.title);
+        const app = { id: 'scan-' + page.port, name: page.title, port: page.port, icon: page.icon || '' };
+        const row = el('button', { class: 'row-btn' + (exists ? ' done' : '') },
+          iconNode(app, 'app-ico'),
+          el('div', { class: 'grow' }, el('span', { text: page.title }), el('small', { text: exists ? `Port ${page.port} · already added` : `Port ${page.port}` })),
+          exists ? null : el('span', { class: 'check', text: '✓' }));
+        if (!exists) {
+          const toggle = on => { row.classList.toggle('on', on); on ? chosen.add(page) : chosen.delete(page); addBtn.disabled = !chosen.size; addBtn.textContent = chosen.size ? `Add ${chosen.size} app${chosen.size > 1 ? 's' : ''}` : 'Add selected'; };
+          row.addEventListener('click', () => toggle(!row.classList.contains('on')));
+          toggle(named);
+        }
+        return row;
+      });
+      const fresh = found.filter(p => !cfg.apps.some(a => Number(a.port) === p.port)).length;
+      status.textContent = `Found ${found.length} web page${found.length > 1 ? 's' : ''}${fresh < found.length ? `, ${found.length - fresh} already added` : ''}. Pick the ones to add.`;
+      list.replaceChildren(el('div', { class: 'group' }, ...rows));
+      addBtn.onclick = () => {
+        for (const page of chosen) {
+          cfg.apps.push({ id: 'app-' + page.port + '-' + Date.now().toString(36), name: page.title, port: page.port, path: '/', desc: '', icon: page.icon || '' });
+        }
+        const n = chosen.size;
+        saveCfg(); refreshAll(); pollAll();
+        closeSheet('editor');
+        toast(`${n} app${n > 1 ? 's' : ''} added`);
+      };
+    };
+    Native.discover(id, cfg.ip);
+  }
+
   // ---------- sheets ----------
   function showSheet(id) { const s = $('#' + id); s.classList.remove('closing'); s.hidden = false; }
   function closeSheet(id) {
@@ -195,16 +269,10 @@
     if (s.hidden) return;
     s.classList.add('closing');
     setTimeout(() => { s.hidden = true; s.classList.remove('closing'); }, 190);
-    if (id === 'settings') setTab('home');
-  }
-  function setTab(which) {
-    $('#tab-home').classList.toggle('active', which === 'home');
-    $('#tab-settings').classList.toggle('active', which === 'settings');
   }
 
   // ---------- settings ----------
   function openSettings() {
-    setTab('settings');
     const ipField = el('label', { class: 'field' }, el('span', { text: 'PS5 IP address' }),
       el('input', { type: 'text', inputmode: 'decimal', value: cfg.ip, autocomplete: 'off', spellcheck: 'false', id: 'ip-input' }));
     const ipInput = ipField.querySelector('input');
@@ -229,12 +297,14 @@
         el('h3', { text: 'Apps' }),
         el('div', { class: 'group', id: 'app-list' }),
         el('div', { class: 'group', style: 'margin-top:12px' },
+          el('button', { class: 'row-btn', onclick: openScanner },
+            el('div', { class: 'grow' }, el('span', { text: 'Scan PS5 for payloads' }), el('small', { text: 'Finds every payload web page that is running' }))),
           el('button', { class: 'row-btn', onclick: () => openEditor(null) },
-            el('div', { class: 'grow' }, el('span', { text: '+ Add app' }), el('small', { text: 'Any payload web page on your PS5' })))),
+            el('div', { class: 'grow' }, el('span', { text: 'Add manually' }), el('small', { text: 'Enter a port yourself' })))),
         el('h3', { text: 'More' }),
         el('div', { class: 'group' },
           el('button', { class: 'row-btn danger', onclick: resetAll }, el('span', { text: 'Reset to defaults' }))),
-        el('p', { class: 'foot', text: `PS5 Dashboard ${Native.version() || ''}`.trim() })));
+        el('p', { class: 'foot', text: `PS5 elfs ${Native.version() || ''}`.trim() })));
     renderAppList();
     showSheet('settings');
   }
@@ -320,7 +390,7 @@
       if (!Number.isInteger(port) || port < 1 || port > 65535) return toast('Port must be 1 to 65535');
       const data = { name, port, path, desc: get('desc') };
       if (isNew) cfg.apps.push(Object.assign({ id: 'app-' + Date.now().toString(36) }, data));
-      else { Object.assign(app, data); Native.reload(app.id); delete status[app.id]; }
+      else { if (Number(app.port) !== port) app.icon = ''; Object.assign(app, data); Native.reload(app.id); delete status[app.id]; }
       saveCfg();
       bgKey = '';
       refreshAll(); pollAll();
@@ -363,9 +433,6 @@
     toastTimer = setTimeout(() => document.querySelectorAll('.toast').forEach(t => t.remove()), 2200);
   }
 
-  // ---------- clock ----------
-  function tick() { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
-
   // ---------- Android back button (Java asks this first) ----------
   window.__back = () => {
     if (!$('#menu').hidden) { closeMenu(); return true; }
@@ -377,8 +444,7 @@
 
   // ---------- wiring ----------
   $('#scrim').addEventListener('click', closeMenu);
-  $('#tab-settings').addEventListener('click', openSettings);
-  $('#tab-home').addEventListener('click', () => { closeSheet('editor'); closeSheet('settings'); });
+  $('#btn-settings').addEventListener('click', openSettings);
 
   // d-pad / keyboard: arrows move around the grid, Enter opens
   document.addEventListener('keydown', e => {
@@ -399,7 +465,6 @@
   });
 
   renderGrid();
-  tick(); setInterval(tick, 15000);
   startPolling();
 
   // ---------- browser preview stand-in for the Java bridge ----------
@@ -413,6 +478,16 @@
       reload: () => {},
       probe: (id, host, port) => later(() => window.__probe(id, !!up[port]), 60 + Math.random() * 120),
       scan: id => later(() => window.__scan(id, ['192.168.1.26']), 900),
+      discover: id => {
+        let pct = 0;
+        const t = setInterval(() => { pct = Math.min(90, pct + 15); window.__discoverProgress(id, pct); }, 150);
+        later(() => { clearInterval(t); window.__discover(id, [
+          { port: 6767, title: 'HearBridge', icon: 'icons/hearbridge.png' },
+          { port: 8080, title: 'PS5 Web File Manager', icon: '' },
+          { port: 8084, title: 'PS5 Payload Manager', icon: 'icons/payload-manager.png' },
+          { port: 8097, title: 'Kraken Mount', icon: 'icons/kraken-mount.png' },
+          { port: 9295, title: 'Port 9295', icon: '' }]); }, 1100);
+      },
       copy: () => {},
       haptic: () => {},
       version: () => 'preview',

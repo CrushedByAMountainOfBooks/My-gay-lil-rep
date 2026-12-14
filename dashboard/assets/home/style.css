@@ -43,14 +43,13 @@ input, textarea { font: inherit; user-select: text; -webkit-user-select: text; }
 
 /* ---------- top bar ---------- */
 .top { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 4px; }
-.tabs { display: flex; gap: 22px; }
-.tab { font-size: 17px; font-weight: 500; color: var(--faint); padding: 6px 0; transition: color .2s; }
-.tab.active { color: var(--ink); }
-.top-right { display: flex; align-items: center; gap: 12px; font-size: 15px; }
-#clock { font-variant-numeric: tabular-nums; }
+.brand { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.top-right { display: flex; align-items: center; gap: 8px; }
+.gear { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); transition: background .15s, transform .15s; }
+.gear:active { background: var(--glass-2); transform: rotate(30deg); }
 .pill {
   display: inline-flex; align-items: center; gap: 7px;
-  padding: 6px 11px; border-radius: 999px; font-size: 13px; color: var(--muted);
+  padding: 6px 11px; border-radius: 999px; font-size: 13px; color: var(--muted); white-space: nowrap;
   background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); display: inline-block; flex: none; }
@@ -136,6 +135,12 @@ input, textarea { font: inherit; user-select: text; -webkit-user-select: text; }
 .btn:disabled { opacity: .35; }
 .foot { color: var(--faint); font-size: 12px; text-align: center; margin-top: 30px; }
 
+.scan-status { color: var(--muted); font-size: 14px; margin: 18px 4px 10px; line-height: 1.45; }
+.progress { height: 4px; border-radius: 2px; background: var(--glass-2); overflow: hidden; margin: 0 4px 6px; }
+.progress i { display: block; height: 100%; width: 0; background: #fff; border-radius: inherit; transition: width .35s var(--ease); }
+.check { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid var(--faint); display: grid; place-items: center; font-size: 14px; font-weight: 700; color: transparent; transition: background .15s, border-color .15s; }
+.row-btn.on .check { background: #fff; border-color: #fff; color: #000; }
+.row-btn.done { opacity: .5; }
 .toast {
   position: fixed; left: 50%; bottom: 28px; z-index: 40; transform: translateX(-50%);
   padding: 12px 18px; border-radius: 12px; font-size: 14px; white-space: nowrap;
