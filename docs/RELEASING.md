@@ -7,6 +7,8 @@
    - What changed
    ```
 2. Run `release.bat 0.2.0`. It pushes your changes and tags `v0.2.0`.
+   From a phone instead: on GitHub, Releases > Draft a new release > tag `v0.2.0` > Publish.
+   The build then attaches the APK and replaces the notes with the changelog section.
 3. GitHub builds the signed APK and creates the release with that changelog section as its notes
    (about 3 minutes). Check it under [Actions](https://github.com/morsyfadl/PS5-elfs/actions).
 

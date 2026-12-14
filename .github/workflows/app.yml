@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths: ["dashboard/**", "tools/**", ".github/workflows/app.yml", "!dashboard/known.json"]
     tags: ["v*"]
+  release:
+    types: [published]   # a release made on github.com: the build fills in the APK and notes
   workflow_dispatch:
 
 permissions:
@@ -48,7 +50,7 @@ jobs:
       - name: Version
         id: v
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then   # tag push or published release
             V="${GITHUB_REF#refs/tags/v}"
             IFS=. read -r MA MI PA <<< "${V%%-*}"
             echo "name=$V" >> "$GITHUB_OUTPUT"
@@ -87,5 +89,10 @@ jobs:
           [ -s notes.md ] || echo "PS5 elfs $V" > notes.md
           printf '\n---\nInstall: download **PS5-elfs.apk** below on your phone and open it.\n' >> notes.md
           cp dashboard/build/PS5-elfs.apk "PS5-elfs-v$V.apk"
-          gh release create "v$V" "dashboard/build/PS5-elfs.apk" "PS5-elfs-v$V.apk" \
-            --title "PS5 elfs $V" --notes-file notes.md --latest
+          if gh release view "v$V" > /dev/null 2>&1; then
+            gh release upload "v$V" "dashboard/build/PS5-elfs.apk" "PS5-elfs-v$V.apk" --clobber
+            gh release edit "v$V" --title "PS5 elfs $V" --notes-file notes.md --latest
+          else
+            gh release create "v$V" "dashboard/build/PS5-elfs.apk" "PS5-elfs-v$V.apk" \
+              --title "PS5 elfs $V" --notes-file notes.md --latest
+          fi
