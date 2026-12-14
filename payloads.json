@@ -9,7 +9,7 @@
       "url": "https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/download/v1.5.0/HearBridge-1.5.0.elf",
       "version": "v1.5.0",
       "last_update": "2026-12-12",
-      "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 8090.",
+      "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 6767.",
       "category": "Utilities & Tools",
       "checksum": "a99c94b742378e0abb6d432b7f73adb661d5d0a3e0d8b99b6f39411f7435dccf",
       "author": "X-F1REBALL-X",
