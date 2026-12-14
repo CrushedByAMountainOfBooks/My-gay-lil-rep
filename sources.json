@@ -1,0 +1,32 @@
+[
+  {
+    "id": "hearbridge",
+    "name": "HearBridge",
+    "repo": "X-F1REBALL-X/HearBridge-PS5",
+    "asset": "^HearBridge-.*\\.elf$",
+    "author": "X-F1REBALL-X",
+    "icon": "hearbridge-ps5",
+    "category": "Utilities & Tools",
+    "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 8090."
+  },
+  {
+    "id": "kraken-mount",
+    "name": "Kraken Mount",
+    "repo": "quer3q/kraken-mount",
+    "asset": "^kraken-mount\\.elf$",
+    "author": "quer3q",
+    "icon": "kraken-mount",
+    "category": "Utilities & Tools",
+    "description": "Plays PS5 games from the internal SSD, M.2 and USB drives (debug FPKG .pkg files and game folders) without installing them. Web UI on port 8097. ShadowMount+ must not be running."
+  },
+  {
+    "id": "vi-patch",
+    "name": "VI-Patch",
+    "repo": "ZiZc3/VI-Patch",
+    "asset": "^vi-patch\\.elf$",
+    "author": "ZiZc3",
+    "icon": "vi-patch",
+    "category": "Games",
+    "description": "Patches for Grand Theft Auto VI. Load it before you start the game."
+  }
+]

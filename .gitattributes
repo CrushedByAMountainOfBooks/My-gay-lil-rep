@@ -1,0 +1,6 @@
+*.bat text eol=crlf
+*.json text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.png binary
+*.jpg binary

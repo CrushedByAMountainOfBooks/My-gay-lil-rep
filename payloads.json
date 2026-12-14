@@ -1,0 +1,51 @@
+{
+  "name": "Fadl's PS5 Payloads",
+  "icons_url": "icons.json",
+  "payloads": [
+    {
+      "id": "hearbridge",
+      "name": "HearBridge",
+      "filename": "HearBridge-1.5.0.elf",
+      "url": "https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/download/v1.5.0/HearBridge-1.5.0.elf",
+      "version": "v1.5.0",
+      "last_update": "2026-12-13",
+      "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 8090.",
+      "category": "Utilities & Tools",
+      "checksum": "a99c94b742378e0abb6d432b7f73adb661d5d0a3e0d8b99b6f39411f7435dccf",
+      "author": "X-F1REBALL-X",
+      "source": "https://github.com/X-F1REBALL-X/HearBridge-PS5",
+      "details_url": "https://github.com/X-F1REBALL-X/HearBridge-PS5#readme",
+      "icon_key": "hearbridge-ps5"
+    },
+    {
+      "id": "kraken-mount",
+      "name": "Kraken Mount",
+      "filename": "kraken-mount.elf",
+      "url": "https://github.com/quer3q/kraken-mount/releases/download/v0.5.0/kraken-mount.elf",
+      "version": "v0.5.0",
+      "last_update": "2026-12-13",
+      "description": "Plays PS5 games from the internal SSD, M.2 and USB drives (debug FPKG .pkg files and game folders) without installing them. Web UI on port 8097. ShadowMount+ must not be running.",
+      "category": "Utilities & Tools",
+      "checksum": "bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482",
+      "author": "quer3q",
+      "source": "https://github.com/quer3q/kraken-mount",
+      "details_url": "https://github.com/quer3q/kraken-mount#readme",
+      "icon_key": "kraken-mount"
+    },
+    {
+      "id": "vi-patch",
+      "name": "VI-Patch",
+      "filename": "vi-patch.elf",
+      "url": "https://github.com/ZiZc3/VI-Patch/releases/download/v1.9.5/vi-patch.elf",
+      "version": "v1.9.5",
+      "last_update": "2026-12-13",
+      "description": "Patches for Grand Theft Auto VI. Load it before you start the game.",
+      "category": "Games",
+      "checksum": "eb73a9fa21c6a35dd64bcc231e640bb06e7eb2a1233687849e7861ce20f83aa6",
+      "author": "ZiZc3",
+      "source": "https://github.com/ZiZc3/VI-Patch",
+      "details_url": "https://github.com/ZiZc3/VI-Patch#readme",
+      "icon_key": "vi-patch"
+    }
+  ]
+}
