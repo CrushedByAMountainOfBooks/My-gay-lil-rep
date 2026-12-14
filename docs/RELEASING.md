@@ -6,7 +6,7 @@
 
    - What changed
    ```
-2. Run `release.bat 0.2.0`. It pushes your changes and tags `v0.2.0`.
+2. Double-click `release.bat` and type `0.2.0` (or create the release `v0.2.0` on github.com). It pushes your changes and tags `v0.2.0`.
    From a phone instead: on GitHub, Releases > Draft a new release > tag `v0.2.0` > Publish.
    The build then attaches the APK and replaces the notes with the changelog section.
 3. GitHub builds the signed APK and creates the release with that changelog section as its notes

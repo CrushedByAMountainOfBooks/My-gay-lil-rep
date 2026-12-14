@@ -87,12 +87,12 @@ jobs:
           # release notes = this version's section of CHANGELOG.md
           awk -v v="$V" '$0 ~ "^## " {p = ($2 == v || $2 == "v" v)} p' CHANGELOG.md | tail -n +2 > notes.md
           [ -s notes.md ] || echo "PS5 elfs $V" > notes.md
-          printf '\n---\nInstall: download **PS5-elfs.apk** below on your phone and open it.\n' >> notes.md
-          cp dashboard/build/PS5-elfs.apk "PS5-elfs-v$V.apk"
+          printf '\n---\nInstall: download **PS5-elfs-v%s.apk** below on your phone and open it.\n' "$V" >> notes.md
+          APK="PS5-elfs-v$V.apk"
+          cp dashboard/build/PS5-elfs.apk "$APK"
           if gh release view "v$V" > /dev/null 2>&1; then
-            gh release upload "v$V" "dashboard/build/PS5-elfs.apk" "PS5-elfs-v$V.apk" --clobber
-            gh release edit "v$V" --title "PS5 elfs $V" --notes-file notes.md --latest
+            gh release upload "v$V" "$APK" --clobber
+            gh release edit "v$V" --title "PS5 elfs v$V" --notes-file notes.md --latest
           else
-            gh release create "v$V" "dashboard/build/PS5-elfs.apk" "PS5-elfs-v$V.apk" \
-              --title "PS5 elfs $V" --notes-file notes.md --latest
+            gh release create "v$V" "$APK" --title "PS5 elfs v$V" --notes-file notes.md --latest
           fi

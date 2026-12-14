@@ -5,6 +5,7 @@ on:
     - cron: "17 3 * * *"   # daily, 05:17 Cairo
   workflow_dispatch:        # "Run workflow" button for an instant refresh
   push:
+    branches: [main]      # not on version tags
     paths: [sources.json, build_catalog.py, "icons/**", "tools/**", "dashboard/tools/**"]
 
 permissions:
