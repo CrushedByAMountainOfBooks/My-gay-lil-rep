@@ -1,0 +1,421 @@
+(() => {
+  'use strict';
+
+  // ---------- helpers ----------
+  const $ = (s, r = document) => r.querySelector(s);
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
+    return n;
+  }
+  const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+  const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
+
+  // In the Android app, window.Native is the Java bridge. In a desktop browser a mock stands in.
+  const Native = window.Native || makeMock();
+
+  // ---------- config ----------
+  const BUILTIN_ICONS = {
+    pldmgr: 'icons/payload-manager.png',
+    kraken: 'icons/kraken-mount.png',
+    hearbridge: 'icons/hearbridge.png',
+  };
+  const defaults = () => ({
+    ip: '192.168.1.26',
+    apps: [
+      { id: 'pldmgr', name: 'Payload Manager', port: 8084, path: '/', desc: 'Load, install and auto-start payloads.' },
+      { id: 'kraken', name: 'Kraken Mount', port: 8097, path: '/', desc: 'Plays games from SSD, M.2 and USB without installing.' },
+      { id: 'hearbridge', name: 'HearBridge', port: 6767, path: '/', desc: 'PS5 audio on regular Bluetooth headphones.' },
+    ],
+    opened: {},
+    last: null,
+  });
+  function loadCfg() {
+    try {
+      const c = JSON.parse(Native.getConfig() || '');
+      if (c && Array.isArray(c.apps) && typeof c.ip === 'string') { c.opened = c.opened || {}; return c; }
+    } catch (e) { /* fall through */ }
+    return defaults();
+  }
+  const saveCfg = () => Native.saveConfig(JSON.stringify(cfg));
+
+  let cfg = loadCfg();
+  const status = {};            // app id -> { ok, ms }
+  let focus = -1;               // keyboard / d-pad focus, -1 = none
+
+  const addr = app => `${cfg.ip}:${app.port}`;
+  const urlOf = app => `http://${cfg.ip}:${app.port}${app.path || '/'}`;
+  const iconSrc = app => BUILTIN_ICONS[app.id] || `http://${cfg.ip}:${app.port}/favicon.ico`;
+  const byId = id => cfg.apps.find(a => a.id === id);
+
+  function iconNode(app, cls) {
+    const letter = () => el('div', { class: `${cls} letter`, style: `--c:${hue(app.name)}`, text: (app.name || '?').trim().charAt(0).toUpperCase() });
+    const img = el('img', { class: cls, src: iconSrc(app), alt: '', draggable: 'false' });
+    img.addEventListener('error', () => img.replaceWith(letter()), { once: true });
+    return img;
+  }
+
+  // ---------- grid ----------
+  const grid = $('#grid');
+
+  function renderGrid() {
+    grid.replaceChildren(...cfg.apps.map((app, i) => {
+      const tile = el('button', { class: 'tile', 'data-id': app.id, 'aria-label': app.name, style: `animation-delay:${i * 40}ms` },
+        el('div', { class: 'art' }, iconNode(app, 'art-img'), el('i', { class: 'tile-dot' })),
+        el('div', { class: 'name', text: app.name }),
+        el('div', { class: 'sub' }));
+      bindPress(tile, () => openApp(app), () => openMenu(app, tile));
+      return tile;
+    }), el('button', { class: 'tile add', 'aria-label': 'Add app', onclick: () => openEditor(null), style: `animation-delay:${cfg.apps.length * 40}ms` },
+      el('div', { class: 'art' }, '+'),
+      el('div', { class: 'name', text: 'Add app' }),
+      el('div', { class: 'sub', text: 'Any payload page' })));
+    updateStatusUi();
+    setBackground(byId(cfg.last) || cfg.apps[0]);
+  }
+
+  // tap = open, hold = options (custom timer: Android WebView long-press is unreliable on buttons)
+  function bindPress(tile, onTap, onHold) {
+    let timer = null, held = false, x = 0, y = 0;
+    const cancel = () => { clearTimeout(timer); timer = null; tile.classList.remove('pressed'); };
+    tile.addEventListener('pointerdown', e => {
+      held = false; x = e.clientX; y = e.clientY;
+      tile.classList.add('pressed');
+      timer = setTimeout(() => { held = true; cancel(); onHold(); }, 480);
+    });
+    tile.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) cancel(); });
+    tile.addEventListener('pointerup', cancel);
+    tile.addEventListener('pointercancel', cancel);
+    tile.addEventListener('pointerleave', cancel);
+    tile.addEventListener('contextmenu', e => e.preventDefault());
+    tile.addEventListener('click', e => { if (held) { e.preventDefault(); held = false; return; } onTap(); });
+  }
+
+  function stateOf(app) {
+    const st = status[app.id];
+    if (!st) return { cls: '', label: 'Checking…' };
+    return st.ok ? { cls: 'on', label: 'Running' } : { cls: 'off', label: 'Not running' };
+  }
+
+  function updateStatusUi() {
+    grid.querySelectorAll('.tile[data-id]').forEach(tile => {
+      const app = byId(tile.dataset.id);
+      if (!app) return;
+      const s = stateOf(app);
+      tile.querySelector('.tile-dot').className = 'tile-dot ' + s.cls;
+      tile.querySelector('.sub').textContent = s.label;
+    });
+    const known = cfg.apps.filter(a => status[a.id]);
+    const running = known.filter(a => status[a.id].ok).length;
+    $('#summary').textContent = !cfg.apps.length ? 'No apps yet' : known.length < cfg.apps.length ? 'Checking…' : `${running} of ${cfg.apps.length} running`;
+    $('#console-pill .dot').className = 'dot' + (known.length ? (running ? ' on' : ' off') : '');
+    $('#console-text').textContent = !known.length ? 'Checking' : running ? 'PS5 online' : 'PS5 offline';
+  }
+
+  // ---------- background: last opened app's art, blurred ----------
+  const bgLayers = document.querySelectorAll('.bg-layer');
+  let bgIdx = 0, bgKey = '';
+  function setBackground(app) {
+    const key = app ? app.id + iconSrc(app) : '';
+    if (key === bgKey) return;
+    bgKey = key;
+    bgIdx ^= 1;
+    const layer = bgLayers[bgIdx];
+    layer.style.backgroundColor = app ? `hsl(${hue(app.name)}, 55%, 30%)` : 'transparent';
+    layer.style.backgroundImage = app ? `url("${iconSrc(app)}")` : 'none';
+    layer.classList.add('show');
+    bgLayers[bgIdx ^ 1].classList.remove('show');
+  }
+
+  // ---------- open (always inside the app) ----------
+  function openApp(app) {
+    if (!app) return;
+    Native.haptic();
+    cfg.opened[app.id] = Date.now();
+    cfg.last = app.id;
+    saveCfg();
+    setBackground(app);
+    Native.open(app.id, app.name, urlOf(app));
+  }
+
+  // ---------- status polling (a TCP check of each port, every 5 s while visible) ----------
+  let seq = 0, pollTimer = null, polling = false;
+  const pending = {};
+  window.__probe = (id, ok) => { const f = pending[id]; if (f) { delete pending[id]; f(ok); } };
+  function probe(app) {
+    return new Promise(resolve => {
+      const id = 'p' + (++seq), t0 = performance.now();
+      const timer = setTimeout(() => { delete pending[id]; resolve({ ok: false }); }, 4000);
+      pending[id] = ok => { clearTimeout(timer); resolve({ ok: !!ok, ms: Math.max(1, Math.round(performance.now() - t0)) }); };
+      Native.probe(id, cfg.ip, Number(app.port));
+    });
+  }
+  async function pollAll() {
+    if (polling) return;
+    polling = true;
+    try {
+      const res = await Promise.all(cfg.apps.map(a => probe(a).then(r => [a.id, r])));
+      for (const [id, r] of res) status[id] = r;
+    } finally { polling = false; }
+    updateStatusUi();
+  }
+  function startPolling() { stopPolling(); pollAll(); pollTimer = setInterval(pollAll, 5000); }
+  function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
+  window.__visible = v => (v ? startPolling() : stopPolling());
+
+  // ---------- hold menu ----------
+  function openMenu(app, anchor) {
+    const menu = $('#menu');
+    const item = (text, fn) => el('button', { text, onclick: () => { closeMenu(); fn(); } });
+    menu.replaceChildren(
+      el('div', { class: 'menu-head' }, el('b', { text: app.name }), el('span', { text: addr(app) })),
+      item('Open', () => openApp(app)),
+      item('Copy address', () => { Native.copy(urlOf(app)); toast('Address copied'); }),
+      item('Reload page fresh', () => { Native.reload(app.id); toast('It will load fresh next time'); }),
+      item('Edit', () => openEditor(app)));
+    menu.hidden = false; $('#scrim').hidden = false;
+    const r = anchor.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
+    menu.style.left = Math.max(12, Math.min(r.left, innerWidth - mw - 12)) + 'px';
+    menu.style.top = (r.bottom + 8 + mh > innerHeight ? Math.max(12, r.top - mh - 8) : r.bottom + 8) + 'px';
+    Native.haptic();
+  }
+  function closeMenu() { $('#menu').hidden = true; $('#scrim').hidden = true; }
+
+  // ---------- sheets ----------
+  function showSheet(id) { const s = $('#' + id); s.classList.remove('closing'); s.hidden = false; }
+  function closeSheet(id) {
+    const s = $('#' + id);
+    if (s.hidden) return;
+    s.classList.add('closing');
+    setTimeout(() => { s.hidden = true; s.classList.remove('closing'); }, 190);
+    if (id === 'settings') setTab('home');
+  }
+  function setTab(which) {
+    $('#tab-home').classList.toggle('active', which === 'home');
+    $('#tab-settings').classList.toggle('active', which === 'settings');
+  }
+
+  // ---------- settings ----------
+  function openSettings() {
+    setTab('settings');
+    const ipField = el('label', { class: 'field' }, el('span', { text: 'PS5 IP address' }),
+      el('input', { type: 'text', inputmode: 'decimal', value: cfg.ip, autocomplete: 'off', spellcheck: 'false', id: 'ip-input' }));
+    const ipInput = ipField.querySelector('input');
+    ipInput.addEventListener('change', () => {
+      const v = ipInput.value.trim();
+      ipField.classList.toggle('bad', !IPV4.test(v));
+      if (IPV4.test(v) && v !== cfg.ip) setIp(v);
+    });
+    ipInput.addEventListener('keydown', e => { if (e.key === 'Enter') ipInput.blur(); });
+
+    $('#settings').replaceChildren(
+      el('div', { class: 'sheet-head' },
+        el('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => closeSheet('settings') }, '‹'),
+        el('h2', { text: 'Settings' })),
+      el('div', { class: 'sheet-body' },
+        el('h3', { text: 'Console' }),
+        el('div', { class: 'group' }, ipField,
+          el('button', { class: 'row-btn', onclick: findPs5 },
+            el('div', { class: 'grow' }, el('span', { text: 'Find my PS5' }),
+              el('small', { id: 'scan-state', text: 'Looks for Payload Manager (port 8084) on your Wi-Fi' })))),
+        el('div', { id: 'scan-results' }),
+        el('h3', { text: 'Apps' }),
+        el('div', { class: 'group', id: 'app-list' }),
+        el('div', { class: 'group', style: 'margin-top:12px' },
+          el('button', { class: 'row-btn', onclick: () => openEditor(null) },
+            el('div', { class: 'grow' }, el('span', { text: '+ Add app' }), el('small', { text: 'Any payload web page on your PS5' })))),
+        el('h3', { text: 'More' }),
+        el('div', { class: 'group' },
+          el('button', { class: 'row-btn danger', onclick: resetAll }, el('span', { text: 'Reset to defaults' }))),
+        el('p', { class: 'foot', text: `PS5 Dashboard ${Native.version() || ''}`.trim() })));
+    renderAppList();
+    showSheet('settings');
+  }
+
+  function renderAppList() {
+    const list = $('#app-list');
+    if (!list) return;
+    list.replaceChildren(...cfg.apps.map(app =>
+      el('button', { class: 'row-btn', onclick: () => openEditor(app) },
+        iconNode(app, 'app-ico'),
+        el('div', { class: 'grow' }, el('span', { text: app.name }), el('small', { text: `Port ${app.port}${app.path && app.path !== '/' ? ' · ' + app.path : ''}` })),
+        el('span', { class: 'chev', text: '›' }))));
+    if (!cfg.apps.length) list.append(el('div', { class: 'row-btn' }, el('small', { text: 'No apps. Add one below or reset to defaults.' })));
+  }
+
+  function refreshAll() { renderGrid(); renderAppList(); }
+
+  function setIp(ip) {
+    cfg.ip = ip;
+    saveCfg();
+    for (const k of Object.keys(status)) delete status[k];
+    bgKey = '';
+    refreshAll();
+    const input = $('#ip-input'); if (input) input.value = ip;
+    startPolling();
+    toast('PS5 address set to ' + ip);
+  }
+
+  let scanSeq = 0;
+  window.__scan = (id, found) => { const f = pending[id]; if (f) { delete pending[id]; f(found || []); } };
+  function findPs5() {
+    const state = $('#scan-state'), out = $('#scan-results');
+    state.textContent = 'Searching your Wi-Fi…';
+    out.replaceChildren();
+    const id = 's' + (++scanSeq);
+    const timer = setTimeout(() => window.__scan(id, []), 20000);
+    pending[id] = found => {
+      clearTimeout(timer);
+      if (!found.length) { state.textContent = 'Not found. Is Payload Manager running?'; return; }
+      state.textContent = found.length === 1 ? 'Found it' : `Found ${found.length} consoles`;
+      out.replaceChildren(el('div', { class: 'group', style: 'margin-top:12px' }, ...found.map(ip =>
+        el('button', { class: 'row-btn', onclick: () => { setIp(ip); out.replaceChildren(); state.textContent = 'Done'; } },
+          el('div', { class: 'grow' }, el('span', { text: ip }), el('small', { text: ip === cfg.ip ? 'Current address' : 'Tap to use this address' })),
+          el('span', { class: 'chev', text: '›' })))));
+    };
+    Native.scan(id, cfg.ip, 8084);
+  }
+
+  function resetAll() {
+    const keepIp = cfg.ip;
+    cfg = defaults();
+    cfg.ip = keepIp;
+    saveCfg();
+    refreshAll(); startPolling();
+    toast('Apps reset');
+  }
+
+  // ---------- app editor ----------
+  function openEditor(app) {
+    const isNew = !app;
+    const f = (label, name, value, attrs) => el('label', { class: 'field' }, el('span', { text: label }),
+      el('input', Object.assign({ name, value: value == null ? '' : String(value), autocomplete: 'off', spellcheck: 'false' }, attrs || {})));
+    const desc = el('label', { class: 'field' }, el('span', { text: 'Description' }), el('textarea', { name: 'desc', rows: 2 }));
+    desc.querySelector('textarea').value = app ? app.desc || '' : '';
+    const form = el('div', { class: 'group' },
+      f('Name', 'name', app ? app.name : ''),
+      f('Port', 'port', app ? app.port : '', { inputmode: 'numeric' }),
+      f('Path', 'path', app ? app.path || '/' : '/'),
+      desc);
+    const idx = app ? cfg.apps.indexOf(app) : -1;
+    const move = d => {
+      const j = idx + d;
+      if (j < 0 || j >= cfg.apps.length) return;
+      [cfg.apps[idx], cfg.apps[j]] = [cfg.apps[j], cfg.apps[idx]];
+      saveCfg(); refreshAll(); closeSheet('editor');
+    };
+    const save = () => {
+      const get = n => form.querySelector(`[name="${n}"]`).value.trim();
+      const name = get('name'), port = Number(get('port'));
+      let path = get('path') || '/';
+      if (!path.startsWith('/')) path = '/' + path;
+      if (!name) return toast('Give it a name');
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return toast('Port must be 1 to 65535');
+      const data = { name, port, path, desc: get('desc') };
+      if (isNew) cfg.apps.push(Object.assign({ id: 'app-' + Date.now().toString(36) }, data));
+      else { Object.assign(app, data); Native.reload(app.id); delete status[app.id]; }
+      saveCfg();
+      bgKey = '';
+      refreshAll(); pollAll();
+      closeSheet('editor');
+      toast(isNew ? `${name} added` : 'Saved');
+    };
+    const del = () => {
+      cfg.apps.splice(idx, 1);
+      delete cfg.opened[app.id]; delete status[app.id];
+      if (cfg.last === app.id) cfg.last = null;
+      Native.reload(app.id);
+      saveCfg(); refreshAll(); updateStatusUi();
+      closeSheet('editor');
+      toast(`${app.name} removed`);
+    };
+    $('#editor').replaceChildren(
+      el('div', { class: 'sheet-head' },
+        el('button', { class: 'icon-btn', 'aria-label': 'Back', onclick: () => closeSheet('editor') }, '‹'),
+        el('h2', { text: isNew ? 'Add app' : 'Edit app' })),
+      el('div', { class: 'sheet-body' },
+        el('h3', { text: isNew ? 'Payload web page' : app.name }),
+        form,
+        el('div', { class: 'btn-row' },
+          el('button', { class: 'btn primary', onclick: save, text: 'Save' }),
+          !isNew && el('button', { class: 'btn', onclick: () => move(-1), disabled: idx === 0, text: '← Move' }),
+          !isNew && el('button', { class: 'btn', onclick: () => move(1), disabled: idx === cfg.apps.length - 1, text: 'Move →' }),
+          !isNew && el('button', { class: 'btn danger', onclick: del, text: 'Remove' })),
+        el('p', { class: 'foot', text: `Opens http://${cfg.ip}:<port><path> inside the app` })));
+    closeMenu();
+    showSheet('editor');
+    if (isNew) setTimeout(() => form.querySelector('input').focus(), 250);
+  }
+
+  // ---------- toast ----------
+  let toastTimer;
+  function toast(text) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    document.body.append(el('div', { class: 'toast', text }));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => document.querySelectorAll('.toast').forEach(t => t.remove()), 2200);
+  }
+
+  // ---------- clock ----------
+  function tick() { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+
+  // ---------- Android back button (Java asks this first) ----------
+  window.__back = () => {
+    if (!$('#menu').hidden) { closeMenu(); return true; }
+    const open = id => !$('#' + id).hidden && !$('#' + id).classList.contains('closing');
+    if (open('editor')) { closeSheet('editor'); return true; }
+    if (open('settings')) { closeSheet('settings'); return true; }
+    return false;
+  };
+
+  // ---------- wiring ----------
+  $('#scrim').addEventListener('click', closeMenu);
+  $('#tab-settings').addEventListener('click', openSettings);
+  $('#tab-home').addEventListener('click', () => { closeSheet('editor'); closeSheet('settings'); });
+
+  // d-pad / keyboard: arrows move around the grid, Enter opens
+  document.addEventListener('keydown', e => {
+    if (!$('#settings').hidden || !$('#editor').hidden || !$('#menu').hidden) return;
+    const tiles = [...grid.querySelectorAll('.tile')];
+    if (!tiles.length) return;
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length || 1;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (step) {
+      e.preventDefault();
+      focus = focus < 0 ? 0 : Math.max(0, Math.min(tiles.length - 1, focus + step));
+      tiles.forEach((t, i) => t.classList.toggle('focus', i === focus));
+      tiles[focus].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (e.key === 'Enter' && focus >= 0) {
+      e.preventDefault();
+      tiles[focus].click();
+    }
+  });
+
+  renderGrid();
+  tick(); setInterval(tick, 15000);
+  startPolling();
+
+  // ---------- browser preview stand-in for the Java bridge ----------
+  function makeMock() {
+    const up = { 8084: true, 8097: true };
+    const later = (fn, ms) => setTimeout(fn, ms);
+    return {
+      getConfig: () => { try { return localStorage.getItem('dash-cfg') || ''; } catch (e) { return ''; } },
+      saveConfig: j => { try { localStorage.setItem('dash-cfg', j); } catch (e) { /* ignore */ } },
+      open: (id, title, url) => toast('Opens in the app: ' + url),
+      reload: () => {},
+      probe: (id, host, port) => later(() => window.__probe(id, !!up[port]), 60 + Math.random() * 120),
+      scan: id => later(() => window.__scan(id, ['192.168.1.26']), 900),
+      copy: () => {},
+      haptic: () => {},
+      version: () => 'preview',
+    };
+  }
+})();

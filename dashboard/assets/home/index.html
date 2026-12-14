@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PS5 Dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg" aria-hidden="true"><div class="bg-layer"></div><div class="bg-layer"></div><div class="bg-shade"></div></div>
+
+<header class="top">
+  <nav class="tabs">
+    <button class="tab active" id="tab-home">Payloads</button>
+    <button class="tab" id="tab-settings">Settings</button>
+  </nav>
+  <div class="top-right">
+    <span class="pill" id="console-pill"><i class="dot"></i><span id="console-text">Checking</span></span>
+    <span id="clock"></span>
+  </div>
+</header>
+
+<main class="library" id="library">
+  <div class="lib-head">
+    <span class="lib-title">All apps</span>
+    <span class="lib-sum" id="summary"></span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="hint">Tap to open &middot; hold for options</p>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="menu" id="menu" hidden></div>
+<div class="sheet" id="settings" hidden></div>
+<div class="sheet" id="editor" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

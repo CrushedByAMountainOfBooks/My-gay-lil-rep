@@ -7,7 +7,7 @@
     "author": "X-F1REBALL-X",
     "icon": "hearbridge-ps5",
     "category": "Utilities & Tools",
-    "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 8090."
+    "description": "Plays PS5 game and system audio through regular Bluetooth headphones using the console's own Bluetooth. Web UI on port 6767."
   },
   {
     "id": "kraken-mount",
