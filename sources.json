@@ -28,5 +28,15 @@
     "icon": "vi-patch",
     "category": "Games",
     "description": "Patches for Grand Theft Auto VI. Load it before you start the game."
+  },
+  {
+    "id": "leonida-ee",
+    "name": "Leonida Enhanced Edition",
+    "repo": "lowbit/leonida-enhanced-edition",
+    "asset": "^leonida-ee\\.elf$",
+    "author": "lowbit",
+    "icon": "leonida-ee",
+    "category": "Games",
+    "description": "Patches and fixes for GTA VI (PPSA38500 01.002.001), continuing VI-Patch. Load it before the game starts; stop vi-patch.elf first."
   }
 ]

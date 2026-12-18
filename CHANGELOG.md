@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Running / not running is now accurate: the app checks that the payload's web page really answers, instead of only opening a connection (VPN and private-DNS apps on the phone made every payload look running)
+
 ## 0.1.0
 
 First public release.

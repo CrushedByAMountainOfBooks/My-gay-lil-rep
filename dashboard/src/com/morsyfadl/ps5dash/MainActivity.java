@@ -418,7 +418,7 @@ public class MainActivity extends Activity {
             pool.execute(new Runnable() {
                 @Override
                 public void run() {
-                    final boolean ok = portOpen(host, port, 1500);
+                    final boolean ok = webAlive(host, port, 1500);
                     ui.post(new Runnable() { @Override public void run() { callHome("__probe", JSONObject.quote(reqId) + "," + ok); } });
                 }
             });
@@ -532,6 +532,30 @@ public class MainActivity extends Activity {
     }
 
     // ---------- network helpers (run on the pool) ----------
+
+    /**
+     * The status dot: a web server really answered on this port. A bare TCP connect isn't enough:
+     * VPN / private-DNS apps on the phone accept every connection themselves, so every port looks open.
+     * Sends a tiny HEAD request and only reads the first bytes, so big pages aren't downloaded every 5 s.
+     */
+    private static boolean webAlive(String host, int port, int timeoutMs) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+            s.setSoTimeout(timeoutMs + 1000);
+            s.getOutputStream().write(("HEAD / HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes("ISO-8859-1"));
+            s.getOutputStream().flush();
+            byte[] b = new byte[5];
+            int n = 0, r;
+            InputStream in = s.getInputStream();
+            while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            return n == 5 && new String(b, "ISO-8859-1").equals("HTTP/");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try { s.close(); } catch (Exception ignored) { }
+        }
+    }
 
     private static boolean portOpen(String host, int port, int timeoutMs) {
         Socket s = new Socket();
