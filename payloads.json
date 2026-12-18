@@ -46,6 +46,21 @@
       "source": "https://github.com/ZiZc3/VI-Patch",
       "details_url": "https://github.com/ZiZc3/VI-Patch#readme",
       "icon_key": "vi-patch"
+    },
+    {
+      "id": "leonida-ee",
+      "name": "Leonida Enhanced Edition",
+      "filename": "leonida-ee.elf",
+      "url": "https://github.com/lowbit/leonida-enhanced-edition/releases/download/v1.1.0/leonida-ee.elf",
+      "version": "v1.1.0",
+      "last_update": "2026-12-18",
+      "description": "Patches and fixes for GTA VI (PPSA38500 01.002.001), continuing VI-Patch. Load it before the game starts; stop vi-patch.elf first.",
+      "category": "Games",
+      "checksum": "ade3ce0dd697bb3510e11d9137af8781e0956f3493e6f2a47208d0e6bf5a7f53",
+      "author": "lowbit",
+      "source": "https://github.com/lowbit/leonida-enhanced-edition",
+      "details_url": "https://github.com/lowbit/leonida-enhanced-edition#readme",
+      "icon_key": "leonida-ee"
     }
   ]
 }
