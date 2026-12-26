@@ -59,7 +59,7 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "zftp|zhttp",
   "repo": "seregonwar/zftpd",
-  "icon": "https://raw.githubusercontent.com/seregonwar/zftpd/main/assets/zftpd-logo.png",
+  "icon": "https://raw.githubusercontent.com/seregonwar/zftpd/main/assets/ps3/ICON0.PNG",
   "local": "icons/known/zftpd.png"
  },
  {
