@@ -103,7 +103,7 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "garlic|save",
   "repo": "earthonion/garlic-savemgr",
-  "icon": "",
+  "icon": "https://raw.githubusercontent.com/earthonion/garlic-savemgr/main/src/branding/favicon.svg",
   "local": "icons/known/garlic.png"
  },
  {
