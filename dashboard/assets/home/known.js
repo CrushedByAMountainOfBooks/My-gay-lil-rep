@@ -81,7 +81,7 @@ window.KNOWN_PAYLOADS = [
   ],
   "match": "disk|space",
   "repo": "igorwojda/ps5-disk-space-analyzer",
-  "icon": "https://raw.githubusercontent.com/igorwojda/ps5-disk-space-analyzer/main/assets/icon.png",
+  "icon": "https://raw.githubusercontent.com/igorwojda/ps5-disk-space-analyzer/dev/assets/icon.png",
   "local": "icons/known/diskspace.png"
  },
  {
